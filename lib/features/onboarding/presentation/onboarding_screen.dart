@@ -1,4 +1,7 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:stride/theme/notebook_background.dart';
 import 'package:stride/core/widgets/moop.dart';
 import 'package:stride/theme/app_theme.dart';
@@ -10,6 +13,7 @@ import 'package:stride/features/onboarding/providers/onboarding_provider.dart';
 import 'package:stride/core/utils/formatters.dart';
 import 'package:stride/theme/brutal_card.dart';
 import 'package:stride/features/tracking/presentation/tracking_screen.dart';
+import 'package:stride/features/tracking/providers/native_location_service.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -26,12 +30,84 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final _weightController = TextEditingController(text: '70');
   final _ageController = TextEditingController(text: '25');
 
-  static const _stepCount = 5;
+  static const _stepCount = 8;
 
   // Moop reacts to what the user does on each step.
   MoopReaction _moopReaction = MoopReaction.wave;
   int _moopTick = 0;
   bool _typing = false;
+
+  // Permission steps (6-8): foreground location, activity and notifications,
+  // each with its own explanation. Background location ("allow all the
+  // time") is never requested: runs start from the app, and the location
+  // foreground service keeps tracking with the screen off on while-in-use.
+  bool _locationGranted = false;
+  bool _activityGranted = false;
+  bool _notificationGranted = false;
+  bool _locationRequesting = false;
+  bool _activityRequesting = false;
+  bool _notificationRequesting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshPermissionStatuses();
+  }
+
+  /// So the steps show "already allowed" instead of an Allow button if the
+  /// user granted these earlier (e.g. they backed out of onboarding once).
+  Future<void> _refreshPermissionStatuses() async {
+    final location = await Permission.locationWhenInUse.status;
+    final activity = Platform.isAndroid ? await Permission.activityRecognition.status : PermissionStatus.granted;
+    final notification = Platform.isAndroid ? await Permission.notification.status : PermissionStatus.granted;
+    if (!mounted) return;
+    setState(() {
+      _locationGranted = location.isGranted;
+      _activityGranted = activity.isGranted;
+      _notificationGranted = notification.isGranted;
+    });
+  }
+
+  Future<void> _requestLocationPermission() async {
+    setState(() => _locationRequesting = true);
+    final granted = await ref.read(locationServiceProvider).requestPermission();
+    if (!mounted) return;
+    setState(() {
+      _locationGranted = granted;
+      _locationRequesting = false;
+    });
+    _react(granted ? MoopReaction.cheer : MoopReaction.nod);
+  }
+
+  Future<void> _requestActivityPermission() async {
+    if (!Platform.isAndroid) {
+      setState(() => _activityGranted = true);
+      return;
+    }
+    setState(() => _activityRequesting = true);
+    final status = await Permission.activityRecognition.request();
+    if (!mounted) return;
+    setState(() {
+      _activityGranted = status.isGranted;
+      _activityRequesting = false;
+    });
+    _react(status.isGranted ? MoopReaction.cheer : MoopReaction.nod);
+  }
+
+  Future<void> _requestNotificationPermission() async {
+    if (!Platform.isAndroid) {
+      setState(() => _notificationGranted = true);
+      return;
+    }
+    setState(() => _notificationRequesting = true);
+    final status = await Permission.notification.request();
+    if (!mounted) return;
+    setState(() {
+      _notificationGranted = status.isGranted;
+      _notificationRequesting = false;
+    });
+    _react(status.isGranted ? MoopReaction.cheer : MoopReaction.nod);
+  }
 
   void _react(MoopReaction reaction) => setState(() {
         _moopReaction = reaction;
@@ -176,6 +252,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     _buildGenderAgeStep(),
                     _buildHeightWeightStep(),
                     _buildActivityStep(),
+                    _buildLocationPermissionStep(),
+                    _buildStepsPermissionStep(),
+                    _buildNotificationPermissionStep(),
                   ],
                 ),
               ),
@@ -501,6 +580,72 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     );
   }
 
+  Widget _buildLocationPermissionStep() {
+    return _StepContainer(
+      step: 6,
+      total: _stepCount,
+      moop: _moop(6),
+      title: 'Can we see your route?',
+      children: [
+        _PermissionCard(
+          icon: Icons.location_on_rounded,
+          color: context.stride.sky,
+          description:
+              "Stride uses GPS to draw your route and work out your distance and pace while you run. It's only ever used while you're actively tracking a run.",
+          granted: _locationGranted,
+          requesting: _locationRequesting,
+          grantedLabel: 'Location allowed',
+          actionLabel: 'Allow location access',
+          onTap: _requestLocationPermission,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStepsPermissionStep() {
+    return _StepContainer(
+      step: 7,
+      total: _stepCount,
+      moop: _moop(7),
+      title: 'Count every step?',
+      children: [
+        _PermissionCard(
+          icon: Icons.directions_walk_rounded,
+          color: context.stride.sage,
+          description:
+              "Stride reads your phone's step counter to show steps for the day and for each run. It never knows anything else about what you're doing.",
+          granted: _activityGranted,
+          requesting: _activityRequesting,
+          grantedLabel: 'Steps allowed',
+          actionLabel: 'Allow step counting',
+          onTap: _requestActivityPermission,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNotificationPermissionStep() {
+    return _StepContainer(
+      step: 8,
+      total: _stepCount,
+      moop: _moop(8),
+      title: 'Keep you posted?',
+      children: [
+        _PermissionCard(
+          icon: Icons.notifications_active_rounded,
+          color: context.stride.blush,
+          description:
+              "While you're tracking a run, Stride shows a persistent notification so you can see it's recording — especially useful with the screen locked.",
+          granted: _notificationGranted,
+          requesting: _notificationRequesting,
+          grantedLabel: 'Notifications allowed',
+          actionLabel: 'Allow notifications',
+          onTap: _requestNotificationPermission,
+        ),
+      ],
+    );
+  }
+
   Widget _buildOptionChip(String label, VoidCallback onTap, bool isSelected) {
     final c = context.stride;
     // A selected option pops (scale overshoot) and its check spins in.
@@ -588,6 +733,73 @@ class _StepContainer extends StatelessWidget {
           ).animate().fadeIn(duration: 350.ms),
           const SizedBox(height: 28),
           ...children.animate(interval: 100.ms).fadeIn(duration: 400.ms).slideX(begin: 0.1, end: 0),
+        ],
+      ),
+    );
+  }
+}
+
+/// One permission, explained, with its own Allow action. Always skippable —
+/// the bottom Next button works regardless, so declining never blocks
+/// onboarding; the feature that needs the permission just asks again later.
+class _PermissionCard extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String description;
+  final bool granted;
+  final bool requesting;
+  final String grantedLabel;
+  final String actionLabel;
+  final VoidCallback onTap;
+
+  const _PermissionCard({
+    required this.icon,
+    required this.color,
+    required this.description,
+    required this.granted,
+    required this.requesting,
+    required this.grantedLabel,
+    required this.actionLabel,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.stride;
+    final text = Theme.of(context).textTheme;
+    return BrutalCard(
+      color: color,
+      padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: c.surface,
+              shape: BoxShape.circle,
+              border: Border.all(color: c.outline, width: Brutal.outline),
+            ),
+            child: Icon(icon, size: 28, color: c.ink),
+          ),
+          const SizedBox(height: 16),
+          Text(description, style: text.bodyLarge?.copyWith(color: c.onPastel, height: 1.4)),
+          const SizedBox(height: 20),
+          PrimaryButton(
+            text: granted ? grantedLabel : actionLabel,
+            icon: granted ? Icons.check_circle_rounded : null,
+            isLoading: requesting,
+            color: granted ? c.surface : c.ink,
+            foregroundColor: granted ? c.ink : c.background,
+            onPressed: granted ? () {} : onTap,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            granted ? "You're all set — change this any time in Settings." : "You can skip this and allow it later.",
+            textAlign: TextAlign.center,
+            style: text.labelSmall?.copyWith(color: c.onPastel),
+          ),
         ],
       ),
     );

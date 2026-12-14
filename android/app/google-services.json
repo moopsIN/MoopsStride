@@ -14,6 +14,30 @@
       },
       "oauth_client": [
         {
+          "client_id": "19953138860-aenfgq3j67rv63tk6j05v6fe4o6o900q.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "in.moops.stride",
+            "certificate_hash": "75e83948fda0c990ded0384841dea8cb5f037bf3"
+          }
+        },
+        {
+          "client_id": "19953138860-egoerkqip5e0hb8tq2kn2b4tqmu9p9o4.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "in.moops.stride",
+            "certificate_hash": "0317b2b9bf2420683d7ec25d762505ede5910ed1"
+          }
+        },
+        {
+          "client_id": "19953138860-kr8tmn2igm8u4rig4r5ibb1pdiqegb10.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "in.moops.stride",
+            "certificate_hash": "1023553ad1101eb9e7f937add2055b962fc952d8"
+          }
+        },
+        {
           "client_id": "19953138860-tfvj001dlpve2birqlpfu1fs7n6g8dv9.apps.googleusercontent.com",
           "client_type": 3
         }
