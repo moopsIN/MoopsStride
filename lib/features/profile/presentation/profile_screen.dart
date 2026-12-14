@@ -185,6 +185,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   /// in memory, then restarts at the auth screen with a fresh navigation stack.
   Future<void> _clearLocalSessionAndExit() async {
     await LocalDatabase.instance.clearDatabase();
+    await ref.read(syncEngineProvider).resetSyncState();
     // Celebrated-badge memory belongs to the account that just left.
     await ref.read(rewardsSeenStoreProvider).clear();
     try {

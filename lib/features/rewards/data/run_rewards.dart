@@ -14,7 +14,7 @@ Future<Unlocks> saveRunAndCollectUnlocks({
   DateTime? now,
 }) async {
   final clock = now ?? DateTime.now();
-  final history = (await LocalDatabase.instance.getActivities())
+  final history = (await LocalDatabase.instance.getActivitySummaries())
       .map(ActivityModel.fromMap)
       .where((a) => a.id != run.id)
       .toList();

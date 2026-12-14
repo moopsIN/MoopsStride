@@ -7,11 +7,12 @@ import 'package:latlong2/latlong.dart';
 import 'package:stride/features/tracking/providers/native_location_service.dart';
 import 'package:pedometer/pedometer.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'package:stride/core/database/local_db.dart';
 import 'package:stride/features/tracking/models/activity_model.dart';
 import 'package:stride/features/tracking/models/split.dart';
+import 'package:stride/features/tracking/models/route_recorder.dart';
+import 'package:stride/features/tracking/data/run_checkpoint.dart';
 import 'package:stride/core/providers/preferences_provider.dart';
 import 'package:stride/core/utils/formatters.dart';
 import 'package:stride/features/sync/providers/sync_engine.dart';
@@ -27,7 +28,6 @@ class TrackingState {
   final DateTime? startTime;
   final LatLng? currentLocation;
   final int currentSteps;
-  final int dailySteps;
   final String? errorMessage;
   final double speedKmH;
   final double caloriesEstimate;
@@ -40,7 +40,6 @@ class TrackingState {
     this.startTime,
     this.currentLocation,
     this.currentSteps = 0,
-    this.dailySteps = 0,
     this.errorMessage,
     this.speedKmH = 0.0,
     this.caloriesEstimate = 0.0,
@@ -54,7 +53,6 @@ class TrackingState {
     DateTime? startTime,
     LatLng? currentLocation,
     int? currentSteps,
-    int? dailySteps,
     String? errorMessage,
     bool clearErrorMessage = false,
     double? speedKmH,
@@ -68,7 +66,6 @@ class TrackingState {
       startTime: startTime ?? this.startTime,
       currentLocation: currentLocation ?? this.currentLocation,
       currentSteps: currentSteps ?? this.currentSteps,
-      dailySteps: dailySteps ?? this.dailySteps,
       errorMessage: clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
       speedKmH: speedKmH ?? this.speedKmH,
       caloriesEstimate: caloriesEstimate ?? this.caloriesEstimate,
@@ -77,9 +74,8 @@ class TrackingState {
 
   double get distanceKm => distanceMeters / 1000.0;
 
-  // Speed in km/h, recomputed every 10s from elapsed time
-  // and recorded distance (see TrackingNotifier._tickSpeed) rather than on
-  // every GPS fix or duration tick — coarse on purpose, avoids jitter.
+  // Speed in km/h over roughly the last minute, recomputed every 10 s (see
+  // TrackingNotifier._tickSpeed) rather than per fix, to avoid jitter.
   double get currentSpeed => speedKmH;
 
   String get formattedDuration {
@@ -100,20 +96,17 @@ class TrackingState {
 
 class TrackingNotifier extends Notifier<TrackingState> {
   StreamSubscription<LocationFix>? _positionSubscription;
-  StreamSubscription<StepCount>? _globalStepSubscription;
+  StreamSubscription<StepCount>? _stepSubscription;
   Timer? _timer;
   Timer? _speedTimer;
-  int? _runInitialSteps;
 
-  // --- GPS filtering, tuned for walking & running ---
-  // Drop fixes whose reported horizontal accuracy is worse than this (meters),
-  // or negative (invalid). Poor fixes — common at cold start or near buildings
-  // — are the main source of phantom distance and erratic pace.
-  static const double _maxAccuracyMeters = 30.0;
-  // Ignore movement below this between two accepted points (meters), so
-  // standing still or small GPS drift doesn't accumulate fake distance. This
-  // backs up the native displacement filter in case the platforms disagree.
-  static const double _minMoveMeters = 3.0;
+  RouteRecorder _route = RouteRecorder();
+  final RollingSpeed _speed = RollingSpeed();
+
+  // Steps are counted from the device counter's deltas while active only,
+  // so steps taken while paused never reach the run.
+  int? _lastRawSteps;
+  int _runSteps = 0;
 
   // Duration is derived from wall-clock time rather than counted by the
   // Timer tick, since the OS can suspend Dart timers while the app is
@@ -126,6 +119,19 @@ class TrackingNotifier extends Notifier<TrackingState> {
   // can't mix km and mile legs.
   SplitRecorder _splits = SplitRecorder(1000);
 
+  int _lastCaloriesTickSeconds = 0;
+
+  /// Below this distance, speed reads 0 rather than GPS noise.
+  static const double _minDistanceForSpeedMeters = 20.0;
+
+  /// Runs averaging below this speed are saved as walks.
+  static const double walkMaxAvgSpeedKmH = 6.5;
+
+  RunCheckpointStore get _checkpoints => ref.read(runCheckpointStoreProvider);
+
+  bool get _inRun =>
+      state.status == TrackingStatus.active || state.status == TrackingStatus.paused;
+
   Duration _currentElapsed() {
     if (_lastResumedAt == null) return _accumulatedDuration;
     return _accumulatedDuration + DateTime.now().difference(_lastResumedAt!);
@@ -135,127 +141,131 @@ class TrackingNotifier extends Notifier<TrackingState> {
     state = state.copyWith(durationSeconds: _currentElapsed().inSeconds);
   }
 
-  int _lastSpeedTickSeconds = 0;
-
-  // Speed is recomputed every 10s from elapsed time and recorded distance so
-  // far, rather than on every GPS fix — a deliberately coarse average that
-  // doesn't need to be precise, just present and roughly right.
-  static const double _minDistanceForSpeedMeters = 20.0;
-
+  /// Every 10 s: speed over the last minute, and calories for the time since
+  /// the previous tick (ACSM walking/running equations scaled by BMR).
   void _tickSpeed() {
-    final currentElapsedSeconds = _currentElapsed().inSeconds;
-    final tickDurationSeconds = currentElapsedSeconds - _lastSpeedTickSeconds;
-    _lastSpeedTickSeconds = currentElapsedSeconds;
+    final elapsed = _currentElapsed().inSeconds;
+    final tickSeconds = elapsed - _lastCaloriesTickSeconds;
+    _lastCaloriesTickSeconds = elapsed;
 
-    final distanceKm = state.distanceMeters / 1000.0;
-    
-    if (state.distanceMeters < _minDistanceForSpeedMeters || currentElapsedSeconds == 0) {
-      state = state.copyWith(speedKmH: 0.0);
-      return;
-    }
-    
-    final hours = currentElapsedSeconds / 3600.0;
-    final currentSpeedKmH = distanceKm / hours;
+    final rolling = _speed.add(elapsed, state.distanceMeters);
+    final speedKmH = state.distanceMeters < _minDistanceForSpeedMeters ? 0.0 : rolling;
 
-    // Calculate calories for this tick using ACSM METs equations
-    double tickCalories = 0.0;
-    if (tickDurationSeconds > 0 && currentSpeedKmH > 0) {
-      final speedMMin = currentSpeedKmH * 16.67; // km/h to m/min
-      // Assuming 0% grade. Walking equation for < 8 km/h, Running equation for >= 8 km/h
-      final vo2 = currentSpeedKmH >= 8.0 
-          ? (0.2 * speedMMin) + 3.5 
-          : (0.1 * speedMMin) + 3.5;
+    var tickCalories = 0.0;
+    if (tickSeconds > 0 && speedKmH > 0) {
+      final speedMMin = speedKmH * 16.67; // km/h to m/min
+      // 0% grade. Walking equation below 8 km/h, running above.
+      final vo2 = speedKmH >= 8.0 ? (0.2 * speedMMin) + 3.5 : (0.1 * speedMMin) + 3.5;
       final mets = vo2 / 3.5;
-      
+
       final profile = ref.read(profileProvider).value;
       final weight = profile?.weight ?? 70.0;
       final height = profile?.height ?? 170.0;
       final age = profile?.age ?? 25;
       final gender = profile?.gender ?? 'Male';
 
-      // Calculate BMR using Mifflin-St Jeor equation for higher accuracy
-      double bmr;
-      if (gender.toLowerCase() == 'female') {
-        bmr = (10 * weight) + (6.25 * height) - (5 * age) - 161;
-      } else {
-        bmr = (10 * weight) + (6.25 * height) - (5 * age) + 5;
-      }
+      // Mifflin-St Jeor BMR.
+      final bmr = gender.toLowerCase() == 'female'
+          ? (10 * weight) + (6.25 * height) - (5 * age) - 161
+          : (10 * weight) + (6.25 * height) - (5 * age) + 5;
 
-      // Convert BMR to per-minute rate and multiply by METs
-      final caloriesPerMin = (bmr / 1440.0) * mets;
-      tickCalories = caloriesPerMin * (tickDurationSeconds / 60.0);
+      tickCalories = (bmr / 1440.0) * mets * (tickSeconds / 60.0);
     }
 
     state = state.copyWith(
-      speedKmH: currentSpeedKmH,
+      speedKmH: speedKmH,
       caloriesEstimate: state.caloriesEstimate + tickCalories,
     );
   }
 
   @override
   TrackingState build() {
+    ref.onDispose(() {
+      _stepSubscription?.cancel();
+      _stepSubscription = null;
+      _stopSensors();
+    });
     _initCurrentLocation();
-    _initDailySteps();
+    _initStepCounter();
+    _restoreCheckpoint();
     return TrackingState();
   }
 
-  Future<void> _initDailySteps() async {
+  Future<void> _initStepCounter() async {
     if (Platform.isAndroid) {
       final activityStatus = await Permission.activityRecognition.status;
       if (!activityStatus.isGranted) {
         await Permission.activityRecognition.request();
       }
     }
-    
-    final prefs = await SharedPreferences.getInstance();
-    
-    _globalStepSubscription ??= Pedometer.stepCountStream.listen((StepCount event) {
-      final today = DateTime.now();
-      final dateString = "${today.year}-${today.month}-${today.day}";
-      
-      final savedDate = prefs.getString('last_step_date');
-      int midnightOffset = prefs.getInt('midnight_step_offset') ?? event.steps;
+    if (!ref.mounted) return;
 
-      if (savedDate != dateString) {
-        midnightOffset = event.steps;
-        prefs.setString('last_step_date', dateString);
-        prefs.setInt('midnight_step_offset', midnightOffset);
-      }
-      
-      final currentDaily = event.steps - midnightOffset;
-
-      int currentRun = state.currentSteps;
-      if (state.status == TrackingStatus.active) {
-        _runInitialSteps ??= event.steps;
-        currentRun = event.steps - _runInitialSteps!;
-      }
-      
-      state = state.copyWith(
-        dailySteps: currentDaily > 0 ? currentDaily : 0, 
-        currentSteps: currentRun
-      );
+    _stepSubscription ??= Pedometer.stepCountStream.listen((StepCount event) {
+      final last = _lastRawSteps;
+      _lastRawSteps = event.steps;
+      // A lower reading means the counter reset (reboot); just re-baseline.
+      if (state.status != TrackingStatus.active || last == null || event.steps < last) return;
+      _runSteps += event.steps - last;
+      state = state.copyWith(currentSteps: _runSteps);
     }, onError: (e) {
-      debugPrint("Global pedometer error: $e");
+      debugPrint("Pedometer error: $e");
     });
   }
-
 
   Future<void> _initCurrentLocation() async {
     final locService = ref.read(locationServiceProvider);
     final pos = await locService.getCurrentPosition();
-    if (pos != null) {
+    if (pos != null && ref.mounted && state.currentLocation == null) {
       state = state.copyWith(currentLocation: LatLng(pos.latitude, pos.longitude));
     }
   }
 
-  Future<bool> startTracking() async {
-    try {
-      final locService = ref.read(locationServiceProvider);
-      final hasPerm = await locService.requestPermission();
-      if (!hasPerm) return false;
+  /// Brings back a run the app was killed in the middle of, as paused.
+  Future<void> _restoreCheckpoint() async {
+    final cp = await _checkpoints.load();
+    if (cp == null || !ref.mounted || state.status != TrackingStatus.notStarted) return;
 
-      await locService.requestBackgroundPermission();
-      if (Platform.isAndroid) {
+    _route = RouteRecorder(points: cp.route, distanceMeters: cp.distanceMeters)..markGap();
+    _splits = cp.splits;
+    _accumulatedDuration = cp.elapsed;
+    _lastResumedAt = null;
+    _runSteps = cp.steps;
+    _lastCaloriesTickSeconds = cp.elapsed.inSeconds;
+    _speed.reset();
+
+    state = state.copyWith(
+      status: TrackingStatus.paused,
+      startTime: cp.startTime,
+      routePoints: _route.points,
+      distanceMeters: cp.distanceMeters,
+      durationSeconds: cp.elapsed.inSeconds,
+      currentSteps: cp.steps,
+      caloriesEstimate: cp.calories,
+      currentLocation: cp.route.isEmpty ? null : cp.route.last,
+      errorMessage: 'Your unfinished run was saved. Resume it, or hold to finish.',
+    );
+  }
+
+  void _saveCheckpoint() {
+    if (!_inRun) return;
+    _checkpoints.save(RunCheckpoint(
+      startTime: state.startTime ?? DateTime.now(),
+      elapsed: _currentElapsed(),
+      route: _route.points,
+      distanceMeters: _route.distanceMeters,
+      steps: _runSteps,
+      calories: state.caloriesEstimate,
+      splits: _splits,
+    ));
+  }
+
+  /// Permissions, the native location service, timers and the fix stream.
+  /// Safe to call again: running pieces are left alone.
+  Future<bool> _startSensors() async {
+    final locService = ref.read(locationServiceProvider);
+    if (!await locService.requestPermission()) return false;
+
+    if (Platform.isAndroid) {
       final notifStatus = await Permission.notification.status;
       if (!notifStatus.isGranted) {
         await Permission.notification.request();
@@ -263,7 +273,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
 
       final isIgnoring = await locService.isIgnoringBatteryOptimizations();
       if (!isIgnoring) {
-        final prefs = await SharedPreferences.getInstance();
+        final prefs = ref.read(sharedPreferencesProvider);
         if (prefs.getBool('battery_prompt_shown') != true) {
           await prefs.setBool('battery_prompt_shown', true);
           await locService.requestIgnoreBatteryOptimizations();
@@ -271,77 +281,80 @@ class TrackingNotifier extends Notifier<TrackingState> {
       }
     }
 
-    final serviceStarted = await locService.startService();
-    if (!serviceStarted) return false;
+    if (!await locService.startService()) return false;
 
-    _accumulatedDuration = Duration.zero;
-    _lastSpeedTickSeconds = 0;
-    _lastResumedAt = DateTime.now();
-
-    state = state.copyWith(status: TrackingStatus.active, startTime: DateTime.now());
-
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (state.status == TrackingStatus.active) {
-        _tickDuration();
-      }
+    _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      if (state.status == TrackingStatus.active) _tickDuration();
     });
-
-    _speedTimer = Timer.periodic(const Duration(seconds: 10), (timer) {
+    _speedTimer ??= Timer.periodic(const Duration(seconds: 10), (_) {
       if (state.status == TrackingStatus.active) {
         _tickSpeed();
+        _saveCheckpoint();
       }
     });
-
-    _runInitialSteps = null;
-    _splits = SplitRecorder(ref.read(isKmProvider) ? 1000 : kmPerMile * 1000);
-
-    _positionSubscription = locService.getPositionStream().listen((LocationFix position) {
-      if (state.status != TrackingStatus.active) return;
-
-      // Reject unreliable fixes (negative = invalid on iOS; large accuracy =
-      // low confidence). These are what made distance/pace jump around.
-      final accuracy = position.accuracy;
-      if (accuracy != null && (accuracy < 0 || accuracy > _maxAccuracyMeters)) {
-        return;
-      }
-
-      final newPoint = LatLng(position.latitude, position.longitude);
-
-      // Seed the route with the first good fix; no distance yet.
-      if (state.routePoints.isEmpty) {
-        state = state.copyWith(
-          currentLocation: newPoint,
-          routePoints: [newPoint],
-        );
-        return;
-      }
-
-      final moved = locService.calculateDistance(state.routePoints.last, newPoint);
-      // Below the noise floor: keep the route/distance stable instead of
-      // accumulating drift while effectively standing still.
-      if (moved < _minMoveMeters) return;
-
-      state = state.copyWith(
-        currentLocation: newPoint,
-        routePoints: [...state.routePoints, newPoint],
-        distanceMeters: state.distanceMeters + moved,
-      );
-
-      // A buzz at each km/mi lets runners keep count without looking.
-      if (_splits.update(state.distanceMeters, _currentElapsed().inSeconds)) {
-        HapticFeedback.heavyImpact();
-      }
-    }, onError: (e) {
+    _positionSubscription ??= locService.getPositionStream().listen(_onFix, onError: (e) {
       debugPrint("Position stream error: $e");
-      if (state.status == TrackingStatus.active) {
-        pauseTracking();
-      }
+      if (state.status == TrackingStatus.active) pauseTracking();
+      _positionSubscription?.cancel();
+      _positionSubscription = null;
       state = state.copyWith(
         errorMessage: 'Location permission was lost, so tracking has been paused.',
       );
     });
-
     return true;
+  }
+
+  void _stopSensors() {
+    _timer?.cancel();
+    _timer = null;
+    _speedTimer?.cancel();
+    _speedTimer = null;
+    _positionSubscription?.cancel();
+    _positionSubscription = null;
+  }
+
+  void _onFix(LocationFix fix) {
+    if (state.status != TrackingStatus.active) return;
+    if (!_route.add(LatLng(fix.latitude, fix.longitude), accuracy: fix.accuracy)) return;
+
+    final points = _route.points;
+    state = state.copyWith(
+      currentLocation: points.last,
+      routePoints: points,
+      distanceMeters: _route.distanceMeters,
+    );
+
+    // A buzz at each km/mi lets runners keep count without looking.
+    if (_splits.update(state.distanceMeters, _currentElapsed().inSeconds)) {
+      HapticFeedback.heavyImpact();
+    }
+  }
+
+  Future<bool> startTracking() async {
+    try {
+      _route = RouteRecorder();
+      _speed.reset();
+      _splits = SplitRecorder(ref.read(isKmProvider) ? 1000 : kmPerMile * 1000);
+      _runSteps = 0;
+      _accumulatedDuration = Duration.zero;
+      _lastCaloriesTickSeconds = 0;
+
+      if (!await _startSensors()) return false;
+
+      final now = DateTime.now();
+      _lastResumedAt = now;
+      state = state.copyWith(
+        status: TrackingStatus.active,
+        startTime: now,
+        routePoints: const [],
+        distanceMeters: 0,
+        durationSeconds: 0,
+        currentSteps: 0,
+        speedKmH: 0,
+        caloriesEstimate: 0,
+      );
+      _saveCheckpoint();
+      return true;
     } catch (e, st) {
       debugPrint("startTracking error: $e\n$st");
       return false;
@@ -353,16 +366,30 @@ class TrackingNotifier extends Notifier<TrackingState> {
       _accumulatedDuration += DateTime.now().difference(_lastResumedAt!);
       _lastResumedAt = null;
     }
-    state = state.copyWith(status: TrackingStatus.paused);
+    state = state.copyWith(status: TrackingStatus.paused, durationSeconds: _accumulatedDuration.inSeconds);
+    _saveCheckpoint();
   }
 
   void clearError() {
     state = state.copyWith(clearErrorMessage: true);
   }
 
-  void resumeTracking() {
+  /// Returns false if tracking couldn't restart (e.g. permission denied
+  /// after a restored run, or after permission was lost mid-run).
+  Future<bool> resumeTracking() async {
+    if (_positionSubscription == null) {
+      try {
+        if (!await _startSensors()) return false;
+      } catch (e) {
+        debugPrint("resumeTracking error: $e");
+        return false;
+      }
+    }
+    // Distance covered while paused isn't part of the run.
+    _route.markGap();
     _lastResumedAt = DateTime.now();
     state = state.copyWith(status: TrackingStatus.active);
+    return true;
   }
 
   /// Below either threshold a run is probably accidental; the UI asks before
@@ -374,55 +401,61 @@ class TrackingNotifier extends Notifier<TrackingState> {
       a.distanceMeters < minSaveDistanceMeters || a.durationSeconds < minSaveDurationSeconds;
 
   /// Stops tracking and returns the finished run. Nothing is saved until
-  /// [saveActivity] is called.
+  /// [saveActivity] is called; the checkpoint stays until then, so a crash
+  /// before saving still leaves the run recoverable.
   Future<ActivityModel> stopTracking() async {
     _tickDuration();
     _tickSpeed();
     state = state.copyWith(status: TrackingStatus.stopped);
-    _timer?.cancel();
-    _speedTimer?.cancel();
-    _positionSubscription?.cancel();
-    
+    _stopSensors();
+
     await ref.read(locationServiceProvider).stopService();
-    
-    final id = const Uuid().v4();
+
     final endTime = DateTime.now();
     final startTime = state.startTime ?? endTime.subtract(Duration(seconds: state.durationSeconds));
-    
-    final activity = ActivityModel(
-      id: id,
-      type: 'run',
+    final distance = state.distanceMeters;
+    final duration = state.durationSeconds;
+    final avgSpeedKmH = duration > 0 ? (distance / 1000) / (duration / 3600) : 0.0;
+
+    return ActivityModel(
+      id: const Uuid().v4(),
+      type: avgSpeedKmH > 0 && avgSpeedKmH < walkMaxAvgSpeedKmH ? 'walk' : 'run',
       startTime: startTime,
       endTime: endTime,
-      distanceMeters: state.distanceMeters,
-      durationSeconds: state.durationSeconds,
-      avgPace: state.currentSpeed > 0 ? (60.0 / state.currentSpeed) : 0.0,
+      distanceMeters: distance,
+      durationSeconds: duration,
+      // Minutes per km over the whole run.
+      avgPace: distance > 0 ? (duration / 60) / (distance / 1000) : 0.0,
       caloriesEstimate: state.caloriesEstimate,
       routePoints: state.routePoints,
       steps: state.currentSteps,
-      splits: _splits.finish(state.distanceMeters, state.durationSeconds),
+      splits: _splits.finish(distance, duration),
       splitUnitMeters: _splits.unitMeters,
       synced: false,
     );
-
-    return activity;
   }
 
   Future<void> saveActivity(ActivityModel activity) async {
     await LocalDatabase.instance.insertActivity(activity.toMap());
+    await _checkpoints.clear();
     ref.read(syncEngineProvider).syncUnsyncedActivities();
   }
 
   void reset() {
-    _timer?.cancel();
-    _speedTimer?.cancel();
-    _positionSubscription?.cancel();
+    _stopSensors();
+    _route = RouteRecorder();
+    _speed.reset();
+    _runSteps = 0;
     _accumulatedDuration = Duration.zero;
     _lastResumedAt = null;
+    _lastCaloriesTickSeconds = 0;
     state = TrackingState();
+    _checkpoints.clear();
     _initCurrentLocation();
   }
 }
+
+final runCheckpointStoreProvider = Provider<RunCheckpointStore>((ref) => RunCheckpointStore());
 
 final trackingProvider = NotifierProvider<TrackingNotifier, TrackingState>(() {
   return TrackingNotifier();

@@ -28,7 +28,7 @@ class LocalDatabase {
     final dir = await getDatabasesPath();
     final path = pathOverride ?? join(dir, filePath);
 
-    final db = await openDatabase(path, version: 6, onCreate: _createDB, onUpgrade: _upgradeDB);
+    final db = await openDatabase(path, version: 7, onCreate: _createDB, onUpgrade: _upgradeDB);
     if (pathOverride == null && Platform.isIOS) await _excludeFromBackup(dir);
     return db;
   }
@@ -63,6 +63,10 @@ class LocalDatabase {
     if (oldVersion < 6) {
       await db.execute('ALTER TABLE activities ADD COLUMN splits TEXT');
     }
+    if (oldVersion < 7) {
+      // Never used: splits live as JSON in activities.splits.
+      await db.execute('DROP TABLE IF EXISTS splits');
+    }
   }
 
   Future _createDB(Database db, int version) async {
@@ -82,16 +86,6 @@ CREATE TABLE activities (
   updated_at INTEGER NOT NULL DEFAULT 0,
   deleted INTEGER NOT NULL DEFAULT 0,
   splits TEXT
-)
-''');
-
-    await db.execute('''
-CREATE TABLE splits (
-  activity_id TEXT NOT NULL,
-  split_index INTEGER NOT NULL,
-  distance_meters REAL NOT NULL,
-  duration_seconds INTEGER NOT NULL,
-  FOREIGN KEY (activity_id) REFERENCES activities (id) ON DELETE CASCADE
 )
 ''');
 
@@ -167,6 +161,25 @@ CREATE TABLE user_profile (
     return await db.query('activities', where: 'deleted = 0', orderBy: 'start_time DESC');
   }
 
+  /// Every column but the route, which is by far the largest: for lists,
+  /// stats and rewards. Use [getActivity] when the route is needed.
+  static const _summaryColumns = [
+    'id', 'type', 'start_time', 'end_time', 'distance_meters', 'duration_seconds',
+    'avg_pace', 'calories_estimate', 'synced', 'steps', 'updated_at', 'deleted', 'splits',
+  ];
+
+  Future<List<Map<String, dynamic>>> getActivitySummaries() async {
+    final db = await instance.database;
+    return await db.query('activities',
+        columns: _summaryColumns, where: 'deleted = 0', orderBy: 'start_time DESC');
+  }
+
+  Future<Map<String, dynamic>?> getActivity(String id) async {
+    final db = await instance.database;
+    final rows = await db.query('activities', where: 'id = ? AND deleted = 0', whereArgs: [id], limit: 1);
+    return rows.isEmpty ? null : rows.first;
+  }
+
   Future<List<Map<String, dynamic>>> getUnsyncedActivities() async {
     final db = await instance.database;
     return await db.query('activities', where: 'synced = ?', whereArgs: [0]);
@@ -219,7 +232,6 @@ CREATE TABLE user_profile (
 
   Future<void> clearDatabase() async {
     final db = await instance.database;
-    await db.delete('splits');
     await db.delete('activities');
     await db.delete('user_profile');
   }

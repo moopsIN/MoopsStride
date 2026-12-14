@@ -10,7 +10,9 @@ import 'package:stride/features/auth/providers/auth_provider.dart';
 import 'package:stride/features/progress/providers/progress_provider.dart';
 import 'package:stride/features/profile/providers/profile_provider.dart';
 import 'package:stride/core/providers/preferences_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:stride/features/tracking/models/activity_model.dart';
 
 enum _PushResult { ok, failed, timedOut }
 
@@ -46,8 +48,27 @@ class SyncEngine {
   /// otherwise answer "no data" on a fresh device.
   static const _fromServer = GetOptions(source: Source.server);
 
+  /// Automatic syncs only download runs changed since the last pull. A
+  /// full download (which also notices runs wiped from another device) runs
+  /// at most this often, plus on every forced sync (sign-in, "Sync now").
+  static const Duration fullPullInterval = Duration(hours: 24);
+
+  /// `updated_at` is stamped by each device's own clock; re-read a margin
+  /// before the cursor so small clock differences don't skip changes.
+  static const int _cursorOverlapMs = 10 * 60 * 1000;
+
+  /// Cloud tombstones older than this are deleted. Devices that haven't
+  /// synced for longer get a full pull, which drops the run anyway.
+  static const Duration tombstoneTtl = Duration(days: 30);
+
+  /// Firestore docs are capped at 1 MiB; routes longer than this are thinned
+  /// before upload (the full route stays on the recording device).
+  static const int maxCloudRouteChars = 800000;
+
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
+  final SharedPreferences? _prefs;
+  final Map<String, int> _memoryState = {};
 
   /// Called after a pull changes local data, so UI can reload.
   void Function()? onLocalDataChanged;
@@ -59,8 +80,33 @@ class SyncEngine {
   SyncEngine({
     FirebaseAuth? auth,
     FirebaseFirestore? firestore,
+    SharedPreferences? prefs,
   })  : _auth = auth ?? FirebaseAuth.instance,
-        _firestore = firestore ?? FirebaseFirestore.instance;
+        _firestore = firestore ?? FirebaseFirestore.instance,
+        _prefs = prefs;
+
+  static const _statePrefix = 'sync_state_';
+  String _cursorKey(String uid) => '${_statePrefix}cursor_$uid';
+  String _fullAtKey(String uid) => '${_statePrefix}full_at_$uid';
+
+  int? _readState(String key) => _prefs?.getInt(key) ?? _memoryState[key];
+
+  void _writeState(String key, int value) {
+    _memoryState[key] = value;
+    _prefs?.setInt(key, value);
+  }
+
+  /// Forgets pull cursors, so the next sync downloads everything. Call when
+  /// the local database is cleared (sign-out, account deletion).
+  Future<void> resetSyncState() async {
+    _memoryState.clear();
+    _lastFullSync = null;
+    final prefs = _prefs;
+    if (prefs == null) return;
+    for (final key in prefs.getKeys().where((k) => k.startsWith(_statePrefix)).toList()) {
+      await prefs.remove(key);
+    }
+  }
 
   /// Synced profile fields, stored under `profile` on `users/{uid}`.
   static const _profileFields = [
@@ -85,6 +131,9 @@ class SyncEngine {
   static const Duration autoSyncInterval = Duration(minutes: 10);
   DateTime? _lastFullSync;
 
+  @visibleForTesting
+  Future<void> resetThrottleForTest() async => _lastFullSync = null;
+
   /// Pushes local changes, then pulls the cloud's. Returns true if both
   /// completed fully. Unless [force], skips if one ran recently.
   Future<bool> fullSync({bool force = false}) async {
@@ -94,13 +143,16 @@ class SyncEngine {
     if (!force && last != null && DateTime.now().difference(last) < autoSyncInterval) {
       return syncUnsyncedActivities();
     }
+    // Claimed up front so overlapping resumes don't each start a sync;
+    // released on failure so the next attempt isn't throttled.
     _lastFullSync = DateTime.now();
     final pushed = await syncUnsyncedActivities();
     try {
-      await pullFromCloud(user.uid);
+      await _exclusive(() => _pull(user.uid, incremental: !force));
       return pushed;
     } catch (e) {
       debugPrint('Pull failed: $e');
+      _lastFullSync = last;
       return false;
     }
   }
@@ -164,6 +216,16 @@ class SyncEngine {
     if (rows.isEmpty) return _PushResult.ok;
     final local = rows.first;
     try {
+      // Another device may have saved a newer profile since this edit was
+      // made offline; keep the newer one instead of blindly overwriting.
+      final remote = await _userRef(uid).get(_fromServer).timeout(commitTimeout);
+      final remoteProfile = remote.data()?['profile'];
+      final remoteAt = remoteProfile is Map ? (remoteProfile['updated_at'] as num?)?.toInt() ?? 0 : 0;
+      if (remoteAt > ((local['updated_at'] as int?) ?? 0)) {
+        await _mergeProfile(db, remoteProfile);
+        onLocalDataChanged?.call();
+        return _PushResult.ok;
+      }
       await _userRef(uid).set({
         'profile': {for (final k in _profileFields) k: local[k]},
       }, SetOptions(merge: true)).timeout(commitTimeout);
@@ -221,8 +283,25 @@ class SyncEngine {
   }
 
   /// The local `synced` flag is device bookkeeping and doesn't belong in the cloud.
-  Map<String, dynamic> _toCloud(Map<String, dynamic> row) =>
-      Map<String, dynamic>.from(row)..remove('synced');
+  Map<String, dynamic> _toCloud(Map<String, dynamic> row) {
+    final doc = Map<String, dynamic>.from(row)..remove('synced');
+    final route = doc['route_polyline'];
+    if (route is String && route.length > maxCloudRouteChars) {
+      doc['route_polyline'] = _thinRoute(route);
+    }
+    return doc;
+  }
+
+  /// Keeps every n-th point (and the last) so the route fits in a doc.
+  static String _thinRoute(String route) {
+    final points = decodeRoute(route);
+    if (points.length < 3) return route;
+    final step = (route.length / maxCloudRouteChars).ceil() + 1;
+    return encodeRoute([
+      for (var i = 0; i < points.length; i += step) points[i],
+      if ((points.length - 1) % step != 0) points.last,
+    ]);
+  }
 
   Future<CloudDataStatus> checkCloudData(String uid) async {
     try {
@@ -242,12 +321,28 @@ class SyncEngine {
   /// Throws [SyncException] if the cloud can't be read.
   Future<void> pullFromCloud(String uid) => _exclusive(() => _pull(uid));
 
-  Future<void> _pull(String uid) async {
+  /// With [incremental], downloads only runs changed since the last pull,
+  /// unless a full pull is due (see [fullPullInterval]).
+  Future<void> _pull(String uid, {bool incremental = false}) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final cursor = _readState(_cursorKey(uid));
+    final fullAt = _readState(_fullAtKey(uid));
+    var full = !incremental ||
+        cursor == null ||
+        fullAt == null ||
+        now - fullAt >= fullPullInterval.inMilliseconds;
+
     final QuerySnapshot<Map<String, dynamic>> snapshot;
     final DocumentSnapshot<Map<String, dynamic>> userDoc;
     try {
       userDoc = await _userRef(uid).get(_fromServer).timeout(commitTimeout);
-      snapshot = await _activitiesRef(uid).get(_fromServer).timeout(commitTimeout);
+      // No account doc means the cloud was wiped elsewhere: only a full
+      // listing can tell which local runs are gone.
+      if (!userDoc.exists) full = true;
+      final query = full
+          ? _activitiesRef(uid)
+          : _activitiesRef(uid).where('updated_at', isGreaterThan: cursor! - _cursorOverlapMs);
+      snapshot = await query.get(_fromServer).timeout(commitTimeout);
     } catch (e) {
       throw SyncException("Couldn't reach the cloud. Check your connection and try again.");
     }
@@ -261,13 +356,20 @@ class SyncEngine {
 
     final batch = db.batch();
     final remoteIds = <String>{};
+    final expiredTombstones = <DocumentReference<Map<String, dynamic>>>[];
+    var newCursor = cursor ?? 0;
     for (final doc in snapshot.docs) {
       remoteIds.add(doc.id);
+      final data = doc.data();
+      final updatedAt = data['updated_at'];
+      if (updatedAt is num && updatedAt.toInt() > newCursor) newCursor = updatedAt.toInt();
       if (pending.contains(doc.id)) continue;
 
-      final data = doc.data();
       if (data['deleted'] == 1) {
         batch.delete('activities', where: 'id = ?', whereArgs: [doc.id]);
+        if (full && updatedAt is num && now - updatedAt.toInt() > tombstoneTtl.inMilliseconds) {
+          expiredTombstones.add(doc.reference);
+        }
         continue;
       }
       final row = _rowFromCloud(doc.id, data);
@@ -278,16 +380,37 @@ class SyncEngine {
       batch.insert('activities', row, conflictAlgorithm: ConflictAlgorithm.replace);
     }
 
-    final syncedLocal = await db.query('activities', columns: ['id'], where: 'synced = 1');
-    for (final r in syncedLocal) {
-      if (!remoteIds.contains(r['id'])) {
-        batch.delete('activities', where: 'id = ? AND synced = 1', whereArgs: [r['id']]);
+    if (full) {
+      final syncedLocal = await db.query('activities', columns: ['id'], where: 'synced = 1');
+      for (final r in syncedLocal) {
+        if (!remoteIds.contains(r['id'])) {
+          batch.delete('activities', where: 'id = ? AND synced = 1', whereArgs: [r['id']]);
+        }
       }
     }
 
     await batch.commit(noResult: true);
+    _writeState(_cursorKey(uid), newCursor);
+    if (full) _writeState(_fullAtKey(uid), now);
     _lastFullSync = DateTime.now();
     onLocalDataChanged?.call();
+
+    if (expiredTombstones.isNotEmpty) await _deleteCloudDocs(expiredTombstones);
+  }
+
+  /// Best effort: a failure just leaves the tombstones for next time.
+  Future<void> _deleteCloudDocs(List<DocumentReference<Map<String, dynamic>>> refs) async {
+    try {
+      for (var i = 0; i < refs.length; i += batchLimit) {
+        final batch = _firestore.batch();
+        for (final ref in refs.sublist(i, min(i + batchLimit, refs.length))) {
+          batch.delete(ref);
+        }
+        await batch.commit().timeout(commitTimeout);
+      }
+    } catch (e) {
+      debugPrint('Tombstone cleanup failed: $e');
+    }
   }
 
   /// Last writer wins on `updated_at`; an unsynced local edit is only
@@ -368,7 +491,7 @@ class SyncEngine {
 }
 
 final syncEngineProvider = Provider<SyncEngine>((ref) {
-  final engine = SyncEngine()
+  final engine = SyncEngine(prefs: ref.read(sharedPreferencesProvider))
     ..onLocalDataChanged = () async {
       ref.read(progressProvider.notifier).refresh();
       ref.invalidate(profileProvider);

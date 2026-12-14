@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:stride/core/config/secrets.dart';
+import 'package:stride/core/widgets/map_attribution.dart';
 import 'package:stride/core/providers/preferences_provider.dart';
 import 'package:stride/core/utils/formatters.dart';
 import 'package:stride/core/widgets/moop.dart';
@@ -21,8 +22,8 @@ import 'package:stride/features/tracking/models/activity_model.dart';
 import 'package:stride/theme/app_theme.dart';
 import 'package:stride/theme/brutal_card.dart';
 
-/// A finished run as a shareable card: framed route map, headline distance,
-/// pastel stat tiles and splits.
+/// A finished run as a shareable card: a large framed route map, headline
+/// distance and pastel stat tiles.
 class RunSummaryScreen extends ConsumerStatefulWidget {
   final ActivityModel activity;
   /// What this run unlocked; celebrated once when the summary opens.
@@ -80,10 +81,6 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
                               .slideY(begin: 0.15, curve: Curves.easeOut),
                           const SizedBox(height: 16),
                           _buildStatsGrid(context),
-                          if (activity.splits.isNotEmpty) ...[
-                            const SizedBox(height: 14),
-                            _buildSplits(context),
-                          ],
                           if (_isCapturing) ...[
                             const SizedBox(height: 14),
                             Text('tracked with stride · by moops',
@@ -113,7 +110,7 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
     final c = context.stride;
     final points = activity.routePoints;
     return BrutalCard(
-      height: 250,
+      height: 340,
       padding: EdgeInsets.zero,
       color: c.surfaceAlt,
       child: ClipRRect(
@@ -169,7 +166,7 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
         TileLayer(
           urlTemplate:
               'https://api.maptiler.com/maps/${dark ? 'dataviz-dark' : 'dataviz'}/{z}/{x}/{y}.png?key=${Secrets.mapTilerKey}',
-          userAgentPackageName: 'com.moops.stride',
+          userAgentPackageName: 'in.moops.stride',
         ),
         PolylineLayer(polylines: [
           Polyline(points: points, color: c.outline, strokeWidth: 9, strokeCap: StrokeCap.round, strokeJoin: StrokeJoin.round),
@@ -179,7 +176,7 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
           Marker(point: points.first, width: 22, height: 22, child: _RouteDot(color: c.go)),
           Marker(point: points.last, width: 22, height: 22, child: _RouteDot(color: c.coral)),
         ]),
-        const RichAttributionWidget(attributions: [TextSourceAttribution('© OpenStreetMap contributors')]),
+        const RichAttributionWidget(attributions: mapAttributions),
       ],
     );
   }
@@ -273,76 +270,6 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
           _StatTile(color: c.sage, icon: Icons.directions_walk_rounded, label: 'STEPS', value: '${activity.steps}'),
         ),
       ].animate(interval: 60.ms).fadeIn(duration: 300.ms).slideY(begin: 0.2, curve: Curves.easeOut),
-    );
-  }
-
-  /// Splits keep the unit they were recorded in, whatever the current setting.
-  Widget _buildSplits(BuildContext context) {
-    final c = context.stride;
-    final text = Theme.of(context).textTheme;
-    final unit = activity.splitUnitMeters;
-    final unitLabel = unit < 1500 ? 'KM' : 'MI';
-    final splits = activity.splits;
-
-    // Only full splits compete for fastest; a short remainder is too noisy.
-    int? fastest;
-    for (var i = 0; i < splits.length; i++) {
-      if (splits[i].distanceMeters < unit) continue;
-      if (fastest == null || splits[i].durationSeconds < splits[fastest].durationSeconds) {
-        fastest = i;
-      }
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('SPLITS', style: text.labelSmall),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 72,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: splits.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 4),
-            itemBuilder: (context, i) {
-              final split = splits[i];
-              final isFull = split.distanceMeters >= unit;
-              final isFastest = i == fastest && splits.length > 1;
-              final label = isFull
-                  ? '$unitLabel ${i + 1}'
-                  : '${(split.distanceMeters / unit).toStringAsFixed(2)} $unitLabel';
-              final pace = split.paceSecondsPer(unit).round();
-              return BrutalCard(
-                color: isFastest ? c.butter : c.surface,
-                shadow: 3,
-                borderRadius: Brutal.radiusSmall,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(label, style: text.labelSmall?.copyWith(color: c.onPastel)),
-                        if (isFastest) ...[
-                          const SizedBox(width: 4),
-                          Icon(Icons.star_rounded, size: 13, color: c.onPastel),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${pace ~/ 60}\'${(pace % 60).toString().padLeft(2, '0')}"',
-                      style: text.headlineSmall?.copyWith(color: c.onPastel),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-      ],
     );
   }
 

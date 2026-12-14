@@ -2,6 +2,25 @@ import 'dart:convert';
 import 'package:latlong2/latlong.dart';
 import 'package:stride/features/tracking/models/split.dart';
 
+/// Route as JSON `[[lat, lng], …]`. Six decimals (~0.1 m) is far finer
+/// than GPS accuracy and keeps long routes well under Firestore's doc limit.
+String encodeRoute(List<LatLng> points) {
+  double r(double v) => (v * 1e6).round() / 1e6;
+  return jsonEncode([for (final p in points) [r(p.latitude), r(p.longitude)]]);
+}
+
+List<LatLng> decodeRoute(Object? json) {
+  if (json is! String) return [];
+  try {
+    return [
+      for (final p in jsonDecode(json) as List)
+        LatLng(((p as List)[0] as num).toDouble(), (p[1] as num).toDouble()),
+    ];
+  } catch (_) {
+    return [];
+  }
+}
+
 class ActivityModel {
   final String id;
   final String type; // 'run' or 'walk'
@@ -50,7 +69,7 @@ class ActivityModel {
       'duration_seconds': durationSeconds,
       'avg_pace': avgPace,
       'calories_estimate': caloriesEstimate,
-      'route_polyline': jsonEncode(routePoints.map((p) => [p.latitude, p.longitude]).toList()),
+      'route_polyline': encodeRoute(routePoints),
       'steps': steps,
       'synced': synced ? 1 : 0,
       'splits': splits.isEmpty
@@ -65,18 +84,7 @@ class ActivityModel {
   /// Numbers are read as `num`: a whole double can come back as an int
   /// (e.g. after a Firestore round trip).
   factory ActivityModel.fromMap(Map<String, dynamic> map) {
-    List<LatLng> parsedRoute = [];
-    if (map['route_polyline'] != null && map['route_polyline'] is String) {
-      try {
-        final List<dynamic> decoded = jsonDecode(map['route_polyline']);
-        parsedRoute = decoded.map((point) {
-          final p = point as List<dynamic>;
-          return LatLng((p[0] as num).toDouble(), (p[1] as num).toDouble());
-        }).toList();
-      } catch (e) {
-        // Handle parsing error
-      }
-    }
+    final parsedRoute = decodeRoute(map['route_polyline']);
 
     var splits = <Split>[];
     double splitUnit = 1000;

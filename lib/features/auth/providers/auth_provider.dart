@@ -18,10 +18,10 @@ class AuthNotifier extends Notifier<User?> {
 
   @override
   User? build() {
-    // Listen to auth state changes and update the provider state
-    _auth.authStateChanges().listen((user) {
+    final sub = _auth.authStateChanges().listen((user) {
       state = user;
     });
+    ref.onDispose(sub.cancel);
     return _auth.currentUser;
   }
 

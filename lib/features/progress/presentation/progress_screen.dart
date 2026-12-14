@@ -6,6 +6,7 @@ import 'package:stride/features/rewards/presentation/badges_screen.dart';
 import 'package:stride/features/rewards/providers/rewards_provider.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:stride/core/database/local_db.dart';
 import 'package:stride/core/providers/preferences_provider.dart';
 import 'package:stride/core/utils/formatters.dart';
 import 'package:stride/core/widgets/empty_state.dart';
@@ -244,9 +245,14 @@ class _HistoryRow extends StatelessWidget {
     return BrutalCard(
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.all(10),
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => RunSummaryScreen(activity: activity)),
-      ),
+      onTap: () async {
+        // The list holds runs without their routes; load the full record.
+        final row = await LocalDatabase.instance.getActivity(activity.id);
+        if (!context.mounted) return;
+        Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => RunSummaryScreen(activity: row != null ? ActivityModel.fromMap(row) : activity),
+        ));
+      },
       child: Row(
         children: [
           Container(

@@ -23,6 +23,22 @@ class SplitRecorder {
 
   List<Split> get splits => List.unmodifiable(_splits);
 
+  /// For saving an unfinished run, see [SplitRecorder.fromJson].
+  Map<String, dynamic> toJson() => {
+        'unit': unitMeters,
+        'last': _lastSplitElapsed,
+        'splits': [for (final x in _splits) [x.distanceMeters, x.durationSeconds]],
+      };
+
+  factory SplitRecorder.fromJson(Map<String, dynamic> json) {
+    final r = SplitRecorder((json['unit'] as num).toDouble());
+    r._lastSplitElapsed = (json['last'] as num).toInt();
+    for (final x in json['splits'] as List) {
+      r._splits.add(Split(((x as List)[0] as num).toDouble(), (x[1] as num).toInt()));
+    }
+    return r;
+  }
+
   /// Returns true if this update completed at least one split.
   bool update(double distanceMeters, int elapsedSeconds) {
     var completed = false;

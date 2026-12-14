@@ -36,8 +36,14 @@ class StrideLocationPlugin : FlutterPlugin, MethodCallHandler, EventChannel.Stre
         when (call.method) {
             "start" -> {
                 val intent = Intent(context, StrideLocationService::class.java)
-                ContextCompat.startForegroundService(context!!, intent)
-                result.success(true)
+                try {
+                    ContextCompat.startForegroundService(context!!, intent)
+                    result.success(true)
+                } catch (e: Exception) {
+                    // e.g. ForegroundServiceStartNotAllowedException if the
+                    // app isn't in the foreground (Android 12+).
+                    result.error("START_FAILED", e.message, null)
+                }
             }
             "stop" -> {
                 val intent = Intent(context, StrideLocationService::class.java)

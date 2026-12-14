@@ -59,7 +59,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> with SingleTickerPr
   }
 
   Future<void> _loadGrowth() async {
-    final runs = (await LocalDatabase.instance.getActivities()).map(ActivityModel.fromMap);
+    final runs = (await LocalDatabase.instance.getActivitySummaries()).map(ActivityModel.fromMap);
     final growth = RewardsEngine.compute(runs, DateTime.now()).moopGrowth;
     if (mounted && growth != _growth) setState(() => _growth = growth);
   }

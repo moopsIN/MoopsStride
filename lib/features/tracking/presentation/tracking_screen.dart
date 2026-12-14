@@ -13,6 +13,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:stride/features/tracking/providers/tracking_provider.dart';
 import 'package:stride/theme/brutal_card.dart';
 import 'package:stride/core/config/secrets.dart';
+import 'package:stride/core/widgets/map_attribution.dart';
 import 'package:stride/features/tracking/presentation/run_summary_screen.dart';
 import 'package:stride/features/tracking/presentation/hold_to_confirm_button.dart';
 import 'package:stride/core/providers/preferences_provider.dart';
@@ -158,7 +159,14 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
 
     final hasStarted = state.status != TrackingStatus.notStarted;
 
-    return Scaffold(
+    // Back mid-run would close the app and lose the run; send the app to the
+    // background instead, like Home, so tracking carries on.
+    return PopScope(
+      canPop: !hasStarted,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _appChannel.invokeMethod('moveToBack').catchError((_) => null);
+      },
+      child: Scaffold(
       body: NotebookBackground(
         seed: 4,
         child: SafeArea(
@@ -190,8 +198,11 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
           ),
         ),
       ),
+      ),
     );
   }
+
+  static const _appChannel = MethodChannel('stride/app');
 
   // ---------------------------------------------------------------- header
 
@@ -284,7 +295,7 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
                   TileLayer(
                     urlTemplate:
                         'https://api.maptiler.com/maps/$mapStyle/{z}/{x}/{y}.png?key=${Secrets.mapTilerKey}',
-                    userAgentPackageName: 'com.moops.stride',
+                    userAgentPackageName: 'in.moops.stride',
                   ),
                   if (state.routePoints.length > 1)
                     PolylineLayer(polylines: [
@@ -318,9 +329,7 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
                         ),
                       ),
                     ]),
-                  const RichAttributionWidget(
-                    attributions: [TextSourceAttribution('© OpenStreetMap contributors')],
-                  ),
+                  const RichAttributionWidget(attributions: mapAttributions),
                 ],
               ),
             ),
@@ -466,9 +475,14 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
                 label: 'resume',
                 icon: Icons.play_arrow_rounded,
                 color: c.go,
-                onTap: () {
+                onTap: () async {
                   HapticFeedback.lightImpact();
-                  notifier.resumeTracking();
+                  final ok = await notifier.resumeTracking();
+                  if (!ok && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                      content: Text('Turn on location and allow access to resume your run.'),
+                    ));
+                  }
                 },
               ),
             ),

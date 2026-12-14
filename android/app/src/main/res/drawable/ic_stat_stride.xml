@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon for the tracking notification: a footprint pair.
+     Monochrome white, as Android requires for small notification icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="#FFFFFF">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7.5,2C9.43,2 10.5,4.24 10.5,6.5C10.5,8.76 9.6,11 7.5,11C5.4,11 4.5,8.76 4.5,6.5C4.5,4.24 5.57,2 7.5,2Z M5,12.5L10,12.5L10,14.5C10,15.88 8.88,17 7.5,17C6.12,17 5,15.88 5,14.5Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16.5,7C18.43,7 19.5,9.24 19.5,11.5C19.5,13.76 18.6,16 16.5,16C14.4,16 13.5,13.76 13.5,11.5C13.5,9.24 14.57,7 16.5,7Z M14,17.5L19,17.5L19,19.5C19,20.88 17.88,22 16.5,22C15.12,22 14,20.88 14,19.5Z" />
+</vector>

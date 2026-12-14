@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      # The real MapTiler key is gitignored; tests never load tiles.
+      - name: Stub secrets
+        run: |
+          mkdir -p lib/core/config
+          printf "class Secrets {\n  static const String mapTilerKey = 'ci';\n}\n" > lib/core/config/secrets.dart
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test

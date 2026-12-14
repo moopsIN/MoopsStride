@@ -193,6 +193,26 @@ void main() {
       expect(rows.single['distance_meters'], 42.0);
     });
 
+    test('automatic syncs pull only changed runs; forced syncs pull everything', () async {
+      await fakeFirestore.collection('users').doc('u').set({'profile': {'goal': 'x', 'updated_at': 1}});
+      await putCloud('old', cloudRun('old'));
+      expect(await engine.fullSync(force: true), true);
+      expect(await localIds(), ['old']);
+
+      // A run wiped from the cloud without a tombstone is only noticed by a
+      // full listing; a newer run is picked up incrementally.
+      await fakeFirestore.collection('users').doc('u').collection('activities').doc('old').delete();
+      final now = DateTime.now().millisecondsSinceEpoch;
+      await putCloud('new', {...cloudRun('new'), 'updated_at': now});
+
+      await engine.resetThrottleForTest();
+      expect(await engine.fullSync(), true);
+      expect(await localIds(), ['new', 'old']);
+
+      expect(await engine.fullSync(force: true), true);
+      expect(await localIds(), ['new']);
+    });
+
     test('fullSync pushes guest runs and merges existing cloud history', () async {
       await putCloud('cloud_run', cloudRun('cloud_run'));
       await LocalDatabase.instance.insertActivity({...cloudRun('guest_run'), 'distance_meters': 5.0, 'avg_pace': 6.0, 'calories_estimate': 50.0, 'synced': 0});
@@ -251,6 +271,21 @@ void main() {
       await engine.pullFromCloud('u');
 
       expect((await LocalDatabase.instance.getUserProfile())?['goal'], 'new');
+    });
+
+    test('an older offline edit does not overwrite a newer profile from another device', () async {
+      await LocalDatabase.instance.updateUserProfile({'goal': 'stale', 'updated_at': 100, 'synced': 0});
+      await fakeFirestore.collection('users').doc('u').set({
+        'profile': {'goal': 'fresh', 'updated_at': 200},
+      });
+
+      expect(await engine.syncUnsyncedActivities(), true);
+
+      final doc = await fakeFirestore.collection('users').doc('u').get();
+      expect(doc.data()?['profile']['goal'], 'fresh');
+      final local = await LocalDatabase.instance.getUserProfile();
+      expect(local?['goal'], 'fresh');
+      expect(local?['synced'], 1);
     });
 
     test('an empty account reports empty', () async {

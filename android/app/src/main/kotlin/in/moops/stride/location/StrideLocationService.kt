@@ -6,11 +6,13 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -18,6 +20,7 @@ import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import `in`.moops.stride.MainActivity
+import `in`.moops.stride.R
 
 class StrideLocationService : Service() {
     private val CHANNEL_ID = "stride_location_channel"
@@ -54,15 +57,42 @@ class StrideLocationService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Stride is tracking your activity")
             .setContentText("Tap to return to your run or walk.")
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setSmallIcon(R.drawable.ic_stat_stride)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .build()
 
-        startForeground(NOTIFICATION_ID, notification)
+        try {
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                notification,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+            )
+        } catch (e: Exception) {
+            // Location permission missing, or started while not allowed
+            // (Android 12+ background start restrictions).
+            Log.e("StrideLocationService", "Could not start foreground service", e)
+            android.os.Handler(Looper.getMainLooper()).post {
+                eventSink?.error("START_FAILED", "Could not start location tracking", null)
+            }
+            stopSelf()
+            return START_NOT_STICKY
+        }
         startLocationUpdates()
 
-        return START_STICKY
+        // Not sticky: fixes are processed in Dart, so a service restarted by
+        // the system without the app would track for nobody. The unfinished
+        // run is checkpointed by the app and restored on next launch.
+        return START_NOT_STICKY
+    }
+
+    /// Swiping the app away ends the Flutter engine that records the run;
+    /// stop tracking too instead of leaving an orphaned GPS notification.
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        stopSelf()
     }
 
     private fun startLocationUpdates() {
