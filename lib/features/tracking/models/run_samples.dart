@@ -61,28 +61,63 @@ class RunSamples {
   final List<RunSample> samples;
   final List<int> segmentStarts;
 
-  RunSamples(List<RunSample> samples, {List<int> segmentStarts = const []})
-      : samples = List.unmodifiable(samples),
-        segmentStarts = List.unmodifiable(segmentStarts);
+  /// Wall-clock seconds spent paused before each of [segmentStarts] (running
+  /// totals, same length), so moving time can be turned back into clock
+  /// time (GPX export). Zeros when unknown.
+  final List<int> pausedBefore;
+
+  /// Indices of route points that start a new stretch after a pause (see
+  /// `RouteRecorder.breaks`): the map doesn't join them, GPX starts a new
+  /// segment there. Kept here so the route column keeps its 1.0 format.
+  final List<int> routeBreaks;
+
+  RunSamples(
+    List<RunSample> samples, {
+    List<int> segmentStarts = const [],
+    List<int>? pausedBefore,
+    List<int> routeBreaks = const [],
+  })  : samples = List.unmodifiable(samples),
+        segmentStarts = List.unmodifiable(segmentStarts),
+        pausedBefore = List.unmodifiable(
+            pausedBefore != null && pausedBefore.length == segmentStarts.length
+                ? pausedBefore
+                : List.filled(segmentStarts.length, 0)),
+        routeBreaks = List.unmodifiable(routeBreaks);
+
+  RunSamples withRouteBreaks(List<int> breaks) =>
+      RunSamples(samples, segmentStarts: segmentStarts, pausedBefore: pausedBefore, routeBreaks: breaks);
+
+  /// Wall-clock seconds paused before moving second [t].
+  int pausedBeforeTime(num t) {
+    var paused = 0;
+    for (var k = 0; k < segmentStarts.length; k++) {
+      if (samples[segmentStarts[k]].t <= t) paused = pausedBefore[k];
+    }
+    return paused;
+  }
 
   bool get isEmpty => samples.isEmpty;
   int get length => samples.length;
 
   /// Compact JSON: one array per field rather than one object per sample,
   /// with whole numbers written without a decimal point.
-  /// `{"v":1,"t":[…],"d":[…],"c":[…],"a":[…],"s":[…],"g":[…]}`.
-  /// `a` holds null where a sample had no altitude, and is left out (like
-  /// `g` when there were no pauses) if it would be all null.
+  /// `{"v":1,"t":[…],"d":[…],"c":[…],"a":[…],"s":[…],"g":[…],"p":[…],"r":[…]}`.
+  /// `a` holds null where a sample had no altitude. Optional keys are left
+  /// out when empty: `a` (no altitude), `s` (no steps), `g`/`p` (no
+  /// pauses), `r` (no route breaks).
   String encode() {
     final hasAltitude = samples.any((s) => s.alt != null);
+    final hasSteps = samples.any((s) => s.steps != 0);
     return jsonEncode({
       'v': 1,
       't': [for (final s in samples) s.t],
       'd': [for (final s in samples) _round(s.d, 10)],
       'c': [for (final s in samples) _round(s.kcal, 100)],
       if (hasAltitude) 'a': [for (final s in samples) s.alt == null ? null : _round(s.alt!, 10)],
-      's': [for (final s in samples) s.steps],
+      if (hasSteps) 's': [for (final s in samples) s.steps],
       if (segmentStarts.isNotEmpty) 'g': segmentStarts,
+      if (pausedBefore.any((p) => p != 0)) 'p': pausedBefore,
+      if (routeBreaks.isNotEmpty) 'r': routeBreaks,
     });
   }
 
@@ -92,9 +127,10 @@ class RunSamples {
     if (json is! String || json.isEmpty) return null;
     try {
       final m = jsonDecode(json) as Map<String, dynamic>;
-      final t = m['t'] as List, d = m['d'] as List, c = m['c'] as List, s = m['s'] as List;
+      final t = m['t'] as List, d = m['d'] as List, c = m['c'] as List;
       final a = m['a'] as List?;
       final n = t.length;
+      final s = (m['s'] as List?) ?? List.filled(n, 0);
       if (d.length != n || c.length != n || s.length != n || (a != null && a.length != n)) {
         return null;
       }
@@ -108,11 +144,20 @@ class RunSamples {
             steps: (s[i] as num).toInt(),
           ),
       ];
-      final starts = <int>[
-        for (final g in ((m['g'] as List?) ?? const []).map((g) => (g as num).toInt()))
-          if (g > 0 && g < n) g,
-      ];
-      return RunSamples(samples, segmentStarts: starts);
+      final rawStarts = [for (final g in (m['g'] as List?) ?? const []) (g as num).toInt()];
+      final rawPaused = [for (final p in (m['p'] as List?) ?? const []) (p as num).toInt()];
+      final starts = <int>[], paused = <int>[];
+      for (var k = 0; k < rawStarts.length; k++) {
+        if (rawStarts[k] <= 0 || rawStarts[k] >= n) continue;
+        starts.add(rawStarts[k]);
+        paused.add(rawPaused.length == rawStarts.length ? rawPaused[k] : 0);
+      }
+      return RunSamples(
+        samples,
+        segmentStarts: starts,
+        pausedBefore: paused,
+        routeBreaks: [for (final r in (m['r'] as List?) ?? const []) (r as num).toInt()],
+      );
     } catch (_) {
       return null;
     }
@@ -135,7 +180,7 @@ class RunSamples {
       if (starts.contains(i)) newStarts.add(kept.length);
       kept.add(samples[i]);
     }
-    return RunSamples(kept, segmentStarts: newStarts);
+    return RunSamples(kept, segmentStarts: newStarts, pausedBefore: pausedBefore, routeBreaks: routeBreaks);
   }
 
   /// Metres climbed, from altitude smoothed over a few samples with a
@@ -187,23 +232,29 @@ class RunSamples {
 class SampleRecorder {
   final List<RunSample> _samples;
   final List<int> _segmentStarts;
+  final List<int> _pausedBefore;
   bool _gap = false;
+  int _pendingPaused = 0;
 
-  SampleRecorder() : _samples = [], _segmentStarts = [];
+  SampleRecorder() : _samples = [], _segmentStarts = [], _pausedBefore = [];
 
   /// Continues from a checkpoint; the next sample starts a new segment,
   /// since the run was interrupted.
   SampleRecorder.from(RunSamples previous)
       : _samples = [...previous.samples],
-        _segmentStarts = [...previous.segmentStarts] {
-    markGap();
+        _segmentStarts = [...previous.segmentStarts],
+        _pausedBefore = [...previous.pausedBefore] {
+    markGap(pausedSeconds: _pausedBefore.isEmpty ? 0 : _pausedBefore.last);
   }
 
   int get length => _samples.length;
 
-  /// Call on resume: the next sample begins a new segment.
-  void markGap() {
-    if (_samples.isNotEmpty) _gap = true;
+  /// Call on resume: the next sample begins a new segment. [pausedSeconds]
+  /// is the wall-clock time paused so far in the run (a running total).
+  void markGap({int pausedSeconds = 0}) {
+    if (_samples.isEmpty) return;
+    _gap = true;
+    _pendingPaused = pausedSeconds;
   }
 
   /// A sample at the same time as the last one replaces it (e.g. a pause or
@@ -219,10 +270,11 @@ class SampleRecorder {
     }
     if (_gap) {
       _segmentStarts.add(_samples.length);
+      _pausedBefore.add(_pendingPaused);
       _gap = false;
     }
     _samples.add(sample);
   }
 
-  RunSamples get snapshot => RunSamples(_samples, segmentStarts: _segmentStarts);
+  RunSamples get snapshot => RunSamples(_samples, segmentStarts: _segmentStarts, pausedBefore: _pausedBefore);
 }

@@ -24,9 +24,13 @@ class GpxFiles {
   }
 
   /// A file another app opened or shared with Stride, once (it's consumed).
+  /// Throws [GpxReadFailed] when one arrived but couldn't be read.
   Future<Uint8List?> takeIncoming() async {
     try {
       return await _channel.invokeMethod<Uint8List>('takeIncoming');
+    } on PlatformException catch (e) {
+      if (e.code == 'COPY_FAILED') throw const GpxReadFailed();
+      return null;
     } catch (_) {
       return null;
     }
@@ -53,6 +57,11 @@ class GpxFiles {
     // ignore: deprecated_member_use
     await Share.shareXFiles([XFile(file.path, mimeType: 'application/gpx+xml')], text: text);
   }
+}
+
+/// A file was handed to Stride but couldn't be read.
+class GpxReadFailed implements Exception {
+  const GpxReadFailed();
 }
 
 final gpxFilesProvider = Provider<GpxFiles>((ref) => GpxFiles());

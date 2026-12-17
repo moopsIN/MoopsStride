@@ -1102,5 +1102,19 @@
         "type": "String"
       }
     }
-  }
+  },
+  "gpxSuspiciousTitle": "Not a run or walk?",
+  "gpxSuspiciousBody": "This looks like a ride or a drive (average {speed}). It would count towards your records and badges. Import it anyway?",
+  "@gpxSuspiciousBody": {
+    "description": "speed is the file's average speed with its unit, e.g. '24.3 km/h'.",
+    "placeholders": {
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "profileSpokenHeadphonesTitle": "Only with headphones",
+  "profileSpokenHeadphonesSubtitle": "Stay quiet through the phone's speaker",
+  "trackingVoiceMute": "Mute spoken updates",
+  "trackingVoiceUnmute": "Turn on spoken updates"
 }

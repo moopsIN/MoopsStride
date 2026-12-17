@@ -85,7 +85,7 @@ void main() {
 
     Future<Set<String>> columns(String table) async =>
         (await db.rawQuery('PRAGMA table_info($table)')).map((c) => c['name'] as String).toSet();
-    expect(await columns('activities'), containsAll(['samples', 'elevation_gain']));
+    expect(await columns('activities'), containsAll(['samples', 'elevation_gain', 'best_efforts']));
     expect(await columns('user_profile'), contains('weekly_goal_m'));
 
     // Old runs read as runs without samples; nothing else changes.

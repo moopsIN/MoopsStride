@@ -27,8 +27,8 @@ String gpxErrorMessage(AppLocalizations l10n, GpxError error) => switch (error) 
 
 /// Parses off the main thread. A separate function so the closure sent to
 /// the isolate captures only these (sendable) values, never the UI's.
-Future<ActivityModel> _parseInBackground(Uint8List bytes, BodyProfile body, double unit, String id) =>
-    Isolate.run(() => GpxImport.toRun(bytes, body: body, splitUnitMeters: unit, id: id));
+Future<GpxImportResult> _parseInBackground(Uint8List bytes, BodyProfile body, double unit, String id) =>
+    Isolate.run(() => GpxImport.read(bytes, body: body, splitUnitMeters: unit, id: id));
 
 /// Lets the user pick a .gpx file and imports it.
 Future<void> pickAndImportGpx(BuildContext context, WidgetRef ref) async {
@@ -55,9 +55,9 @@ Future<void> importGpxBytes(BuildContext context, WidgetRef ref, Uint8List bytes
   final body = bodyOf(ref.read(profileProvider).value);
   final unit = ref.read(isKmProvider) ? 1000.0 : kmPerMile * 1000;
   final id = const Uuid().v4();
-  final ActivityModel run;
+  final GpxImportResult result;
   try {
-    run = await _parseInBackground(bytes, body, unit, id);
+    result = await _parseInBackground(bytes, body, unit, id);
   } on GpxImportException catch (e) {
     say(gpxErrorMessage(l10n, e.error));
     return;
@@ -67,6 +67,27 @@ Future<void> importGpxBytes(BuildContext context, WidgetRef ref, Uint8List bytes
     return;
   }
   if (!context.mounted) return;
+  final run = result.run;
+
+  // A ride or a drive would take the records: ask first.
+  if (result.suspicious) {
+    messenger.clearSnackBars();
+    final isKm = ref.read(isKmProvider);
+    final speed = '${formatSpeed(run.avgSpeedKmH, isKm: isKm, decimalSeparator: context.decimalSeparator)} '
+        '${speedUnit(SpeedDisplay.speed, isKm: isKm)}';
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.gpxSuspiciousTitle),
+        content: Text(l10n.gpxSuspiciousBody(speed)),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(l10n.commonCancel)),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(l10n.gpxImportAnyway)),
+        ],
+      ),
+    );
+    if (go != true || !context.mounted) return;
+  }
 
   final existing = (await LocalDatabase.instance.getActivitySummaries()).map(ActivityModel.fromMap);
   final duplicate = GpxImport.duplicateOf(run, existing);

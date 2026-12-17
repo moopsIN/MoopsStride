@@ -343,6 +343,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             value: ref.watch(spokenUpdatesProvider),
                             onChanged: (v) => ref.read(spokenUpdatesProvider.notifier).set(v),
                           ),
+                          if (ref.watch(spokenUpdatesProvider))
+                            _SwitchRow(
+                              title: l10n.profileSpokenHeadphonesTitle,
+                              subtitle: l10n.profileSpokenHeadphonesSubtitle,
+                              value: ref.watch(spokenHeadphonesOnlyProvider),
+                              onChanged: (v) => ref.read(spokenHeadphonesOnlyProvider.notifier).set(v),
+                            ),
                           _SwitchRow(
                             title: l10n.profileAutoPauseTitle,
                             subtitle: l10n.profileAutoPauseSubtitle,

@@ -100,6 +100,13 @@ class StrideLocationService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
+            // Shown in full on the lock screen: it holds only distance and
+            // speed (or "Paused"), never a location.
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Notification.CATEGORY_WORKOUT
+                else NotificationCompat.CATEGORY_PROGRESS
+            )
         notificationBuilder = builder
         val notification: Notification = builder.build()
 

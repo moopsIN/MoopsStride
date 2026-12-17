@@ -114,9 +114,16 @@ void main() {
         });
 
         test('longer messages are actually translated', () {
+          // The same as English on purpose: only placeholders and symbols
+          // (pt writes "62%" like English), or a word the language keeps
+          // (German Stride says "level" throughout).
+          const sameByDesign = {
+            'pt': {'breakdownZoneDetail'},
+            'de': {'recapLevelChange'},
+          };
           final untranslated = [
             for (final k in keys)
-              if ((en[k] as String).length > 24 && en[k] == other[k]) k,
+              if ((en[k] as String).length > 24 && en[k] == other[k] && !(sameByDesign[lang]?.contains(k) ?? false)) k,
           ];
           expect(untranslated, isEmpty);
         });

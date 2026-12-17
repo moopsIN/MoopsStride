@@ -22,6 +22,7 @@ import 'package:stride/features/gpx/data/gpx_files.dart';
 import 'package:stride/features/review/review_prompt.dart';
 import 'package:stride/features/tracking/domain/run_breakdown.dart';
 import 'package:stride/features/tracking/providers/tracking_provider.dart';
+import 'package:stride/features/tracking/models/route_recorder.dart';
 import 'package:stride/features/tracking/models/activity_model.dart';
 import 'package:stride/features/tracking/presentation/run_breakdown_view.dart';
 import 'package:stride/l10n/l10n.dart';
@@ -36,10 +37,11 @@ class RunSummaryScreen extends ConsumerStatefulWidget {
   final Unlocks unlocks;
 
   /// Opened straight after finishing and saving this run (not from
-  /// history): a happy moment that may ask for a Play Store review.
-  final bool justSaved;
+  /// history), and the run went smoothly: a happy moment that may ask for
+  /// a Play Store review.
+  final bool mayAskForReview;
 
-  const RunSummaryScreen({super.key, required this.activity, this.unlocks = Unlocks.none, this.justSaved = false});
+  const RunSummaryScreen({super.key, required this.activity, this.unlocks = Unlocks.none, this.mayAskForReview = false});
 
   @override
   ConsumerState<RunSummaryScreen> createState() => _RunSummaryScreenState();
@@ -61,9 +63,9 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
         if (!mounted) return;
         await showCelebration(context, widget.unlocks);
         // Right after a celebration closes is the happiest moment to ask.
-        if (mounted && widget.justSaved) _maybeAskForReview(ReviewMoment.celebrationClosed);
+        if (mounted && widget.mayAskForReview) _maybeAskForReview(ReviewMoment.celebrationClosed);
       });
-    } else if (widget.justSaved) {
+    } else if (widget.mayAskForReview) {
       // Give the summary a moment on screen before anything else appears.
       Future.delayed(const Duration(seconds: 2), () {
         if (mounted) _maybeAskForReview(ReviewMoment.runSaved);
@@ -209,8 +211,16 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
           userAgentPackageName: 'in.moops.stride',
         ),
         PolylineLayer(polylines: [
-          Polyline(points: points, color: c.outline, strokeWidth: 9, strokeCap: StrokeCap.round, strokeJoin: StrokeJoin.round),
-          Polyline(points: points, color: c.go, strokeWidth: 5, strokeCap: StrokeCap.round, strokeJoin: StrokeJoin.round),
+          // One line per stretch: nothing drawn across a pause.
+          for (final color in [c.outline, c.go])
+            for (final stretch in routeStretches(points, activity.samples?.routeBreaks ?? const []))
+              Polyline(
+                points: stretch,
+                color: color,
+                strokeWidth: color == c.go ? 5 : 9,
+                strokeCap: StrokeCap.round,
+                strokeJoin: StrokeJoin.round,
+              ),
         ]),
         MarkerLayer(markers: [
           Marker(point: points.first, width: 22, height: 22, child: _RouteDot(color: c.go)),

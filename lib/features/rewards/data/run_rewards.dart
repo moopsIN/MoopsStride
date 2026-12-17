@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:stride/core/database/local_db.dart';
-import 'package:stride/features/progress/data/best_efforts_store.dart';
 import 'package:stride/features/progress/domain/records.dart';
 import 'package:stride/features/rewards/data/rewards_seen_store.dart';
 import 'package:stride/features/rewards/domain/rewards_engine.dart';
@@ -14,7 +13,6 @@ Future<Unlocks> saveRunAndCollectUnlocks({
   required ActivityModel run,
   required Future<void> Function() save,
   required RewardsSeenStore store,
-  BestEffortsStore? bestEfforts,
   DateTime? now,
 }) async {
   final clock = now ?? DateTime.now();
@@ -23,24 +21,19 @@ Future<Unlocks> saveRunAndCollectUnlocks({
       .where((a) => a.id != run.id)
       .toList();
   final before = RewardsEngine.compute(history, clock);
-  // Records are a bonus: failing to read them never costs the badges.
-  Records? recordsBefore;
-  var efforts = const <String, BestEfforts>{};
-  try {
-    efforts = await (bestEfforts ?? BestEffortsStore()).load();
-    recordsBefore = Records.compute(history, efforts);
-  } catch (e) {
-    debugPrint('Could not compute records: $e');
-  }
   await save();
   final after = RewardsEngine.compute([...history, run], clock);
   final unlocks = await store.recordRun(before, after);
-  if (recordsBefore == null) return unlocks;
-
-  final samples = run.samples;
-  final recordsAfter = Records.compute([...history, run], {
-    ...efforts,
-    if (samples != null) run.id: BestEfforts.fromSamples(samples),
-  });
-  return unlocks.withRecords(newRecords(before: recordsBefore, after: recordsAfter, runId: run.id));
+  // Records are a bonus: failing to work them out never costs the badges.
+  try {
+    final beaten = newRecords(
+      before: Records.compute(history),
+      after: Records.compute([...history, run]),
+      runId: run.id,
+    );
+    return unlocks.withRecords(beaten);
+  } catch (e) {
+    debugPrint('Could not compute records: $e');
+    return unlocks;
+  }
 }

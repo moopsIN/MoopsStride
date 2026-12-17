@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:stride/core/database/local_db.dart';
@@ -13,6 +14,7 @@ import 'package:stride/core/providers/preferences_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:stride/features/tracking/models/activity_model.dart';
+import 'package:stride/features/tracking/models/best_efforts.dart';
 import 'package:stride/features/tracking/models/run_samples.dart';
 
 enum _PushResult { ok, failed, timedOut }
@@ -305,7 +307,10 @@ class SyncEngine {
   /// Oversized routes and samples are thinned for the cloud; the full
   /// versions stay on the recording device.
   Map<String, dynamic> _toCloud(Map<String, dynamic> row) {
-    final doc = Map<String, dynamic>.from(row)..remove('synced');
+    // `best_efforts` is derived from the samples on each device.
+    final doc = Map<String, dynamic>.from(row)
+      ..remove('synced')
+      ..remove('best_efforts');
     final samples = doc['samples'];
     if (samples is String && samples.length > maxCloudSamplesChars) {
       doc['samples'] = _thinSamples(samples);
@@ -314,20 +319,34 @@ class SyncEngine {
     final routeLimit = min(maxCloudRouteChars, maxCloudRouteAndSamplesChars - samplesLength);
     final route = doc['route_polyline'];
     if (route is String && route.length > routeLimit) {
-      doc['route_polyline'] = _thinRoute(route, routeLimit);
+      final samples = RunSamples.decode(doc['samples']);
+      final (thinned, breaks) = _thinRoute(route, routeLimit, samples?.routeBreaks ?? const []);
+      doc['route_polyline'] = thinned;
+      // The pause breaks point at route indices, which thinning renumbers.
+      if (samples != null && samples.routeBreaks.isNotEmpty) {
+        doc['samples'] = samples.withRouteBreaks(breaks).encode();
+      }
     }
     return doc;
   }
 
-  /// Keeps every n-th point (and the last) so the route fits in [limit].
-  static String _thinRoute(String route, int limit) {
+  /// Keeps every n-th point, the last, and both sides of each pause break,
+  /// so the route fits in [limit]. Returns the route and the renumbered
+  /// breaks.
+  static (String, List<int>) _thinRoute(String route, int limit, List<int> breaks) {
     final points = decodeRoute(route);
-    if (points.length < 3) return route;
+    if (points.length < 3) return (route, breaks);
     final step = (route.length / limit).ceil() + 1;
-    return encodeRoute([
-      for (var i = 0; i < points.length; i += step) points[i],
-      if ((points.length - 1) % step != 0) points.last,
-    ]);
+    final breakSet = breaks.toSet();
+    final kept = <LatLng>[];
+    final newBreaks = <int>[];
+    for (var i = 0; i < points.length; i++) {
+      final keep = i % step == 0 || i == points.length - 1 || breakSet.contains(i) || breakSet.contains(i + 1);
+      if (!keep) continue;
+      if (breakSet.contains(i)) newBreaks.add(kept.length);
+      kept.add(points[i]);
+    }
+    return (encodeRoute(kept), newBreaks);
   }
 
   /// Like [_thinRoute], keeping the last sample and pause boundaries.
@@ -514,9 +533,16 @@ class SyncEngine {
       ..['steps'] = n('steps')?.toInt() ?? 0
       ..['samples'] = data['samples'] is String ? data['samples'] : null
       ..['elevation_gain'] = n('elevation_gain')?.toDouble()
+      ..['best_efforts'] = _bestEffortsOf(data['samples'])
       ..['updated_at'] = n('updated_at')?.toInt() ?? end.toInt()
       ..['synced'] = 1
       ..['deleted'] = 0;
+  }
+
+  /// Worked out once on pull, so records never need to read samples.
+  static String? _bestEffortsOf(Object? samples) {
+    final decoded = RunSamples.decode(samples);
+    return decoded == null ? null : BestEfforts.fromSamples(decoded).encode();
   }
 
   /// Permanently deletes the account's runs and profile from the cloud.

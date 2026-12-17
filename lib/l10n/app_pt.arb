@@ -409,5 +409,11 @@
   "notificationTitle": "O Stride está registrando sua atividade",
   "profileLanguageTitle": "Idioma",
   "profileLanguageSystem": "Idioma do celular",
-  "profileLanguageSystemCurrent": "Idioma do celular ({language})"
+  "profileLanguageSystemCurrent": "Idioma do celular ({language})",
+  "gpxSuspiciousTitle": "Não é corrida nem caminhada?",
+  "gpxSuspiciousBody": "Parece um passeio de bicicleta ou de carro (média de {speed}). Contaria para seus recordes e conquistas. Importar mesmo assim?",
+  "profileSpokenHeadphonesTitle": "Só com fones de ouvido",
+  "profileSpokenHeadphonesSubtitle": "Fica em silêncio pelo alto-falante do celular",
+  "trackingVoiceMute": "Silenciar avisos por voz",
+  "trackingVoiceUnmute": "Ativar avisos por voz"
 }

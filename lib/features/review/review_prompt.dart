@@ -21,6 +21,10 @@ abstract final class ReviewPolicy {
   /// A run saved only counts from the user's third.
   static const int minRuns = 3;
 
+  /// A celebration counts from the second run (the first run's badge is
+  /// too early to ask).
+  static const int minRunsForCelebration = 2;
+
   /// Never in the first days after install.
   static const Duration installGrace = Duration(days: 2);
 
@@ -42,7 +46,7 @@ abstract final class ReviewPolicy {
     if (lastAsked != null && now.difference(lastAsked) < cooldown) return false;
     return switch (moment) {
       ReviewMoment.runSaved => savedRuns >= minRuns,
-      ReviewMoment.celebrationClosed => true,
+      ReviewMoment.celebrationClosed => savedRuns >= minRunsForCelebration,
     };
   }
 }
@@ -83,7 +87,7 @@ class ReviewPrompter {
   Future<bool> maybeAsk(ReviewMoment moment, {required bool runKept, bool inRun = false, DateTime? now}) async {
     final at = now ?? DateTime.now();
     try {
-      final savedRuns = (await LocalDatabase.instance.getActivitySummaries()).length;
+      final savedRuns = await LocalDatabase.instance.countActivities();
       final ok = ReviewPolicy.shouldAsk(
         moment: moment,
         now: at,

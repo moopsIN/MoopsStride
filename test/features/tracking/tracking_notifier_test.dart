@@ -87,15 +87,26 @@ class FakeSpeech extends SpeechService {
   String? voice = 'en';
   final spoken = <String>[];
   int released = 0;
+  int prepared = 0;
+  int stopped = 0;
+  bool? lastHeadphonesOnly;
 
   @override
-  Future<String?> prepare(String languageTag) async => voice;
+  Future<String?> prepare(String languageTag) async {
+    prepared++;
+    return voice;
+  }
+
   @override
   Future<void> release() async => released++;
   @override
-  Future<void> speak(String text) async => spoken.add(text);
+  Future<void> speak(String text, {bool headphonesOnly = false}) async {
+    spoken.add(text);
+    lastHeadphonesOnly = headphonesOnly;
+  }
+
   @override
-  Future<void> stop() async {}
+  Future<void> stop() async => stopped++;
 }
 
 class MemoryCheckpointStore extends RunCheckpointStore {
@@ -815,6 +826,124 @@ void main() {
         }));
   });
 
+  group('pauses on the route', () {
+    test('a manual pause breaks the route and remembers the clock time paused', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          loc.fix(0);
+          loc.fix(100);
+          async.elapse(const Duration(seconds: 12));
+          n.pauseTracking();
+          async.elapse(const Duration(minutes: 1));
+          settle(async, n.resumeTracking());
+          loc.fix(600); // went 500 m while paused
+          loc.fix(700);
+          async.elapse(const Duration(seconds: 8));
+          expect(c.read(trackingProvider).routeBreaks, [2]);
+          final run = settle(async, n.stopTracking());
+          expect(run.samples!.routeBreaks, [2]);
+          expect(run.samples!.pausedBefore, [60]);
+          expect(run.distanceMeters, closeTo(200, 0.5));
+          c.dispose();
+        }));
+
+    test('an auto-pause does not break the route', () => inFakeTime((async) {
+          prefs.setBool('autoPause', true);
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          for (var i = 0; i < 10; i++) {
+            loc.fix(i * 6.0);
+            async.elapse(const Duration(seconds: 2));
+          }
+          async.elapse(const Duration(seconds: 30));
+          expect(c.read(trackingProvider).autoPaused, isTrue);
+          loc.fix(66);
+          loc.fix(72);
+          async.elapse(const Duration(seconds: 2));
+          final run = settle(async, n.stopTracking());
+          expect(run.samples!.routeBreaks, isEmpty);
+          c.dispose();
+        }));
+  });
+
+  group('voice', () {
+    test('the speech engine only starts when spoken updates are on', () => inFakeTime((async) {
+          prefs.setBool('spokenUpdates', false);
+          final c = makeContainer();
+          settle(async, c.read(trackingProvider.notifier).startTracking());
+          expect(speech.prepared, 0);
+          c.read(spokenUpdatesProvider.notifier).set(true); // switched on mid-run
+          async.flushMicrotasks();
+          expect(speech.prepared, 1);
+          for (var m = 0.0; m <= 1100; m += 50) {
+            loc.fix(m);
+            async.elapse(const Duration(seconds: 15));
+          }
+          expect(speech.spoken.single, startsWith('1 kilometre.'));
+          c.dispose();
+        }));
+
+    test('muting stops the voice at once', () => inFakeTime((async) {
+          final c = makeContainer();
+          settle(async, c.read(trackingProvider.notifier).startTracking());
+          c.read(spokenUpdatesProvider.notifier).set(false);
+          expect(speech.stopped, 1);
+          c.dispose();
+        }));
+
+    test('headphones-only is passed on with every phrase', () => inFakeTime((async) {
+          prefs.setBool('spokenHeadphonesOnly', true);
+          final c = makeContainer();
+          settle(async, c.read(trackingProvider.notifier).startTracking());
+          for (var m = 0.0; m <= 1100; m += 50) {
+            loc.fix(m);
+            async.elapse(const Duration(seconds: 15));
+          }
+          expect(speech.spoken, isNotEmpty);
+          expect(speech.lastHeadphonesOnly, isTrue);
+          c.dispose();
+        }));
+  });
+
+  group('interruptions', () {
+    test('a normal run is not interrupted; a restored one is', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          async.elapse(const Duration(seconds: 40));
+          settle(async, n.stopTracking());
+          expect(n.lastRunInterrupted, isFalse);
+          c.dispose();
+
+          checkpoints.saved = RunCheckpoint(
+            startTime: DateTime(2026, 12, 1, 7),
+            elapsed: const Duration(minutes: 10),
+            route: const [LatLng(0, 0)],
+            distanceMeters: 1000,
+            steps: 0,
+            calories: 80,
+            splits: SplitRecorder(1000),
+          );
+          final c2 = makeContainer();
+          final n2 = c2.read(trackingProvider.notifier);
+          async.flushMicrotasks();
+          expect(n2.lastRunInterrupted, isTrue);
+          c2.dispose();
+        }));
+
+    test('losing location interrupts the run', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          loc.fixes.addError(Exception('gone'));
+          async.flushMicrotasks();
+          expect(n.lastRunInterrupted, isTrue);
+          c.dispose();
+        }));
+  });
+
   group('disposal', () {
     test('the voice is freed when a run ends, and again on reset', () => inFakeTime((async) {
           final c = makeContainer();
@@ -864,7 +993,9 @@ void main() {
           final c = makeContainer();
           settle(async, c.read(trackingProvider.notifier).startTracking());
           runTo(async, 1100);
-          expect(speech.spoken, ['1 kilometre. Time 5 minutes. Speed 12.0 kilometres per hour.']);
+          // 20 steps of "50 m" are 999.999 m on the globe, so the kilometre
+          // completes with the next fix: 1050 m at 315 s, 11.4 km/h.
+          expect(speech.spoken, ['1 kilometre. Time 5 minutes 15. Speed 11.4 kilometres per hour.']);
           c.dispose();
         }));
 
@@ -933,7 +1064,7 @@ void main() {
           final c = makeContainer(locale: const Locale('de'));
           settle(async, c.read(trackingProvider.notifier).startTracking());
           runTo(async, 1100);
-          expect(speech.spoken.single, '1 Kilometer. Zeit 5 Minuten. Tempo 12,0 Kilometer pro Stunde.');
+          expect(speech.spoken.single, '1 Kilometer. Zeit 5 Minuten 15. Tempo 11,4 Kilometer pro Stunde.');
           c.dispose();
         }));
 
@@ -966,19 +1097,21 @@ void main() {
           final n = c.read(trackingProvider.notifier);
           settle(async, n.startTracking());
           // The last fix (58 s, 174 m) lands just after that second's check,
-          // so the first check that sees it is at 59 s.
+          // so the first check that sees it is at 59 s. The fake pedometer
+          // reports no steps, so auto-pause waits 20 s (a dropout looks the
+          // same as stopping without a step counter).
           final stoppedAt = run(async);
-          async.elapse(const Duration(seconds: 6)); // 66 s
+          async.elapse(const Duration(seconds: 18)); // 78 s
           expect(c.read(trackingProvider).status, TrackingStatus.active);
-          async.elapse(const Duration(seconds: 1)); // 67 s: 8 s without moving
+          async.elapse(const Duration(seconds: 1)); // 79 s: 20 s without moving
           var s = c.read(trackingProvider);
           expect(s.status, TrackingStatus.paused);
           expect(s.autoPaused, isTrue);
           expect(speech.spoken.last, 'Paused.');
-          expect(loc.notifications.last, startsWith('Auto-paused · 01:07'));
+          expect(loc.notifications.last, startsWith('Auto-paused · 01:19'));
 
-          async.elapse(const Duration(seconds: 23)); // the light is red until 90 s
-          expect(c.read(trackingProvider).durationSeconds, 67, reason: 'auto-paused time is not counted');
+          async.elapse(const Duration(seconds: 11)); // the light is red until 90 s
+          expect(c.read(trackingProvider).durationSeconds, 79, reason: 'auto-paused time is not counted');
 
           final end = run(async, from: stoppedAt + 12, count: 6); // 12 m on: resumes at once
           s = c.read(trackingProvider);
@@ -987,7 +1120,7 @@ void main() {
           expect(speech.spoken.last, 'Resumed.');
           // No gap: the 12 m from the pause point count.
           expect(s.distanceMeters, closeTo(end, 1));
-          expect(s.durationSeconds, 67 + 12);
+          expect(s.durationSeconds, 79 + 12);
           c.dispose();
         }));
 
@@ -1026,7 +1159,7 @@ void main() {
           final n = c.read(trackingProvider.notifier);
           settle(async, n.startTracking());
           final stoppedAt = run(async);
-          async.elapse(const Duration(seconds: 10));
+          async.elapse(const Duration(seconds: 20));
           expect(c.read(trackingProvider).autoPaused, isTrue);
 
           n.pauseTracking();
@@ -1049,7 +1182,7 @@ void main() {
           final n = c.read(trackingProvider.notifier);
           settle(async, n.startTracking());
           final stoppedAt = run(async);
-          async.elapse(const Duration(seconds: 10));
+          async.elapse(const Duration(seconds: 20));
           expect(c.read(trackingProvider).autoPaused, isTrue);
           settle(async, n.resumeTracking());
           loc.fix(stoppedAt + 8);
@@ -1063,7 +1196,8 @@ void main() {
           final n = c.read(trackingProvider.notifier);
           settle(async, n.startTracking());
           final stoppedAt = run(async);
-          async.elapse(const Duration(seconds: 20));
+          async.elapse(const Duration(seconds: 25));
+          expect(c.read(trackingProvider).autoPaused, isTrue);
           run(async, from: stoppedAt + 12, count: 5);
           final finished = settle(async, n.stopTracking());
           expect(finished.samples!.segmentStarts, isEmpty);

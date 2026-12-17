@@ -172,4 +172,30 @@ void main() {
     expect(json, '[[22.719612,75.857712]]');
     expect(decodeRoute(json).single.latitude, 22.719612);
   });
+
+  group('pause breaks', () {
+    test('the first point after a gap starts a new stretch', () {
+      final r = RouteRecorder()
+        ..add(north(0))
+        ..add(north(10))
+        ..markGap()
+        ..add(north(500))
+        ..add(north(510));
+      expect(r.breaks, [2]);
+      expect(r.distanceMeters, closeTo(20, 0.1));
+      final stretches = routeStretches(r.points, r.breaks);
+      expect(stretches.map((s) => s.length), [2, 2]);
+    });
+
+    test('restored with its breaks', () {
+      final r = RouteRecorder(points: [north(0), north(10), north(500)], distanceMeters: 10, breaks: [2]);
+      expect(routeStretches(r.points, r.breaks), hasLength(2));
+    });
+
+    test('bad breaks are ignored', () {
+      final points = [north(0), north(10), north(20)];
+      expect(routeStretches(points, [0, 9, 1, 1]).map((s) => s.length), [1, 2]);
+      expect(routeStretches(const [], const []), isEmpty);
+    });
+  });
 }

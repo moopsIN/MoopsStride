@@ -28,7 +28,7 @@ class LocalDatabase {
     final dir = await getDatabasesPath();
     final path = pathOverride ?? join(dir, filePath);
 
-    final db = await openDatabase(path, version: 8, onCreate: _createDB, onUpgrade: _upgradeDB);
+    final db = await openDatabase(path, version: 8, onCreate: _createDB, onUpgrade: _upgradeDB, onOpen: _ensureColumns);
     if (pathOverride == null && Platform.isIOS) await _excludeFromBackup(dir);
     return db;
   }
@@ -42,6 +42,21 @@ class LocalDatabase {
     } catch (e) {
       debugPrint('Could not exclude database from backup: $e');
     }
+  }
+
+  /// `best_efforts` joined v8 late in 1.2 development; a test build that
+  /// already reached v8 without it gets it here. A no-op otherwise.
+  Future<void> _ensureColumns(Database db) async {
+    final columns = (await db.rawQuery('PRAGMA table_info(activities)')).map((c) => c['name']).toSet();
+    if (!columns.contains('best_efforts')) {
+      await db.execute('ALTER TABLE activities ADD COLUMN best_efforts TEXT');
+    }
+  }
+
+  /// Runs stored in the database, for counts that don't need the rows.
+  Future<int> countActivities() async {
+    final db = await instance.database;
+    return Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM activities WHERE deleted = 0')) ?? 0;
   }
 
   Future _upgradeDB(Database db, int oldVersion, int newVersion) async {
@@ -71,6 +86,7 @@ class LocalDatabase {
       // 1.2: per-run samples for the breakdown, and the weekly goal.
       await db.execute('ALTER TABLE activities ADD COLUMN samples TEXT');
       await db.execute('ALTER TABLE activities ADD COLUMN elevation_gain REAL');
+      await db.execute('ALTER TABLE activities ADD COLUMN best_efforts TEXT');
       await db.execute('ALTER TABLE user_profile ADD COLUMN weekly_goal_m REAL');
     }
   }
@@ -93,7 +109,8 @@ CREATE TABLE activities (
   deleted INTEGER NOT NULL DEFAULT 0,
   splits TEXT,
   samples TEXT,
-  elevation_gain REAL
+  elevation_gain REAL,
+  best_efforts TEXT
 )
 ''');
 
@@ -175,7 +192,7 @@ CREATE TABLE user_profile (
   static const _summaryColumns = [
     'id', 'type', 'start_time', 'end_time', 'distance_meters', 'duration_seconds',
     'avg_pace', 'calories_estimate', 'synced', 'steps', 'updated_at', 'deleted', 'splits',
-    'elevation_gain',
+    'elevation_gain', 'best_efforts',
   ];
 
   Future<List<Map<String, dynamic>>> getActivitySummaries() async {
@@ -188,28 +205,6 @@ CREATE TABLE user_profile (
     final db = await instance.database;
     final rows = await db.query('activities', where: 'id = ? AND deleted = 0', whereArgs: [id], limit: 1);
     return rows.isEmpty ? null : rows.first;
-  }
-
-  /// Ids of runs that have samples and are at least [minDistanceMeters]
-  /// long: the ones whose best efforts count towards records.
-  Future<Set<String>> getSampledRunIds({double minDistanceMeters = 0}) async {
-    final db = await instance.database;
-    final rows = await db.query('activities',
-        columns: ['id'],
-        where: 'deleted = 0 AND samples IS NOT NULL AND distance_meters >= ?',
-        whereArgs: [minDistanceMeters]);
-    return {for (final r in rows) r['id'] as String};
-  }
-
-  /// id → samples JSON for [ids] (missing or deleted runs are left out).
-  Future<Map<String, String>> getSamples(List<String> ids) async {
-    if (ids.isEmpty) return {};
-    final db = await instance.database;
-    final rows = await db.query('activities',
-        columns: ['id', 'samples'],
-        where: 'deleted = 0 AND samples IS NOT NULL AND id IN (${List.filled(ids.length, '?').join(',')})',
-        whereArgs: ids);
-    return {for (final r in rows) r['id'] as String: r['samples'] as String};
   }
 
   Future<List<Map<String, dynamic>>> getUnsyncedActivities() async {

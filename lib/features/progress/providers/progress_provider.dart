@@ -1,7 +1,5 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:stride/core/database/local_db.dart';
-import 'package:stride/features/progress/data/best_efforts_store.dart';
 import 'package:stride/features/progress/domain/records.dart';
 import 'package:stride/features/progress/domain/weekly_goal.dart';
 import 'package:stride/features/sync/providers/sync_engine.dart';
@@ -62,16 +60,9 @@ class ProgressNotifier extends Notifier<ProgressState> {
     // Calculate Streak
     final streak = currentStreak(activities.map((a) => a.startTime), DateTime.now());
     
-    // Records: a failure reading samples only costs the best stretches
-    // inside runs; whole-run records still show.
-    var efforts = const <String, BestEfforts>{};
-    try {
-      efforts = await ref.read(bestEffortsStoreProvider).load();
-    } catch (e) {
-      debugPrint('Could not load best efforts: $e');
-    }
-    if (!ref.mounted) return;
-    final records = Records.compute(activities, efforts);
+    // Best stretches come with each summary row (stored at save, import
+    // and pull), so this never reads samples.
+    final records = Records.compute(activities);
 
     // Week runs Monday to Sunday, local time.
     final weekStart = weekStartOf(DateTime.now());

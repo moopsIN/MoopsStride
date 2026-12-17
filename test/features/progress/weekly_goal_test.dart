@@ -72,7 +72,7 @@ void main() {
       expect(WeeklyGoal.presetFor(WeeklyGoal.snapToUnit(10000, isKm: false), isKm: false), 5);
     });
 
-    test('the settings switch rounds a saved goal and leaves no goal alone', () async {
+    test('the settings switch rounds a preset goal, and leaves custom or no goal alone', () async {
       sqfliteFfiInit();
       databaseFactory = databaseFactoryFfi;
       LocalDatabase.pathOverride = inMemoryDatabasePath;
@@ -100,6 +100,12 @@ void main() {
       await db.updateUserProfile({'weekly_goal_m': null});
       await c.read(isKmProvider.notifier).setKm(false);
       expect((await db.getUserProfile())!['weekly_goal_m'], isNull);
+
+      // A custom goal stays exact (12 km reads as 7.5 mi, not 5 or 10).
+      await c.read(isKmProvider.notifier).setKm(true);
+      await db.updateUserProfile({'weekly_goal_m': 12000.0});
+      await c.read(isKmProvider.notifier).setKm(false);
+      expect((await db.getUserProfile())!['weekly_goal_m'], 12000.0);
     });
   });
 

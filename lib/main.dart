@@ -35,6 +35,7 @@ void main() async {
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   final prefs = await SharedPreferences.getInstance();
   await migrateUnitsToProfile(prefs);
+  await migrateSpokenUpdatesDefault(prefs);
   // The review prompt waits a couple of days after install.
   await ReviewPrompter(prefs).markFirstSeen(DateTime.now());
 

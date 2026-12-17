@@ -9,30 +9,44 @@ import 'package:xml/xml.dart';
 const gpxEstimatedTimesNote = 'Point times estimated from distance (recorded without samples).';
 
 /// The run as a GPX 1.1 track: every route point with a time, plus
-/// elevation when the run has samples. Runs with samples get each point's
-/// time from the samples (moving time from the start, so pauses don't
-/// appear); older runs spread time evenly by distance and say so in the
-/// metadata.
+/// elevation when the run has samples, and one `<trkseg>` per stretch
+/// between pauses. Runs with samples get each point's clock time from the
+/// samples (moving time plus the time paused before it); older runs spread
+/// time evenly by distance and say so in the metadata.
 String gpxFor(ActivityModel run, {String creator = 'Stride by Moops'}) {
   final points = run.routePoints;
   final samples = run.samples;
   final timed = samples != null && samples.length >= 2;
 
-  // Where each point sits along the route, as a share of its length.
+  final breaks = (samples?.routeBreaks ?? const <int>[]).toSet();
+
+  // Where each point sits along the route, as a share of its length; the
+  // jump across a pause isn't part of it (as in the run's distance).
   final along = <double>[0];
   for (var i = 1; i < points.length; i++) {
-    along.add(along.last + haversineMeters(points[i - 1], points[i]));
+    along.add(along.last + (breaks.contains(i) ? 0 : haversineMeters(points[i - 1], points[i])));
   }
   final length = along.isEmpty ? 0.0 : along.last;
   double share(int i) => length > 0 ? along[i] / length : (points.length > 1 ? i / (points.length - 1) : 0);
 
-  DateTime timeAt(int i) {
+  // Each stretch after a pause follows the pause it came from: when the
+  // route's stretches and the samples' segments line up one to one (the
+  // usual case), stretch k starts after pausedBefore[k - 1].
+  final sortedBreaks = breaks.toList()..sort();
+  final stretchPause = timed && samples.pausedBefore.length == sortedBreaks.length
+      ? [0, ...samples.pausedBefore]
+      : null;
+
+  DateTime timeAt(int i, int stretch) {
     if (!timed) {
       final total = run.endTime.difference(run.startTime).inMilliseconds;
       return run.startTime.add(Duration(milliseconds: (share(i) * total).round()));
     }
     final t = _timeAtDistance(samples, share(i) * samples.samples.last.d);
-    return run.startTime.add(Duration(milliseconds: (t * 1000).round()));
+    var paused = samples.pausedBeforeTime(t);
+    if (stretchPause != null && stretchPause[stretch] > paused) paused = stretchPause[stretch];
+    final clockSeconds = t + paused;
+    return run.startTime.add(Duration(milliseconds: (clockSeconds * 1000).round()));
   }
 
   double? eleAt(int i) {
@@ -55,18 +69,22 @@ String gpxFor(ActivityModel run, {String creator = 'Stride by Moops'}) {
     builder.element('trk', nest: () {
       builder.element('name', nest: run.type == 'walk' ? 'Walk' : 'Run');
       builder.element('type', nest: run.type == 'walk' ? 'walking' : 'running');
-      builder.element('trkseg', nest: () {
-        for (final (i, LatLng p) in points.indexed) {
-          builder.element('trkpt', nest: () {
-            builder
-              ..attribute('lat', fmt(p.latitude))
-              ..attribute('lon', fmt(p.longitude));
-            final ele = eleAt(i);
-            if (ele != null) builder.element('ele', nest: ele.toStringAsFixed(1));
-            builder.element('time', nest: _iso(timeAt(i)));
-          });
-        }
-      });
+      var i = 0;
+      for (final (k, stretch) in routeStretches(points, sortedBreaks).indexed) {
+        builder.element('trkseg', nest: () {
+          for (final LatLng p in stretch) {
+            final index = i++;
+            builder.element('trkpt', nest: () {
+              builder
+                ..attribute('lat', fmt(p.latitude))
+                ..attribute('lon', fmt(p.longitude));
+              final ele = eleAt(index);
+              if (ele != null) builder.element('ele', nest: ele.toStringAsFixed(1));
+              builder.element('time', nest: _iso(timeAt(index, k)));
+            });
+          }
+        });
+      }
     });
   });
   return builder.buildDocument().toXmlString(pretty: true);

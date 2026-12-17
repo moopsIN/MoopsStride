@@ -25,7 +25,9 @@ class MainActivity : FlutterActivity() {
     /** A file left by [GpxReceiverActivity]: tell Dart, which takes it. */
     override fun onResume() {
         super.onResume()
-        if (GpxReceiverActivity.incomingFile(this).exists()) gpxChannel?.invokeMethod("incoming", null)
+        if (GpxReceiverActivity.incomingFile(this).exists() || GpxReceiverActivity.failedMarker(this).exists()) {
+            gpxChannel?.invokeMethod("incoming", null)
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -66,6 +68,12 @@ class MainActivity : FlutterActivity() {
 
     /** Hands over (and deletes) the file [GpxReceiverActivity] left, if any. */
     private fun takeIncoming(result: MethodChannel.Result) {
+        val failed = GpxReceiverActivity.failedMarker(this)
+        if (failed.exists()) {
+            failed.delete()
+            result.error("COPY_FAILED", "The shared file couldn't be read", null)
+            return
+        }
         val file = GpxReceiverActivity.incomingFile(this)
         val main = Handler(Looper.getMainLooper())
         Thread {

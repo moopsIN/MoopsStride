@@ -94,6 +94,7 @@ void main() {
       expect(RecapPeriod.month(2026, 11).key, '2026-11');
       expect(RecapPeriod.month(2027, 0).key, '2026-12');
       expect(RecapPeriod.year(2026).key, '2026');
+      expect(RecapPeriod.year(2026, preview: true).key, '2026-preview');
     });
   });
 
@@ -115,10 +116,15 @@ void main() {
 
     test('the year from 20 December to the end of January, before the month', () {
       expect(shown(DateTime(2026, 12, 19)), isNull);
-      expect(shown(DateTime(2026, 12, 20)), '2026');
+      expect(shown(DateTime(2026, 12, 20)), '2026-preview');
       expect(shown(DateTime(2027, 1, 3)), '2026');
       expect(shown(DateTime(2027, 1, 31, 23)), '2026');
       expect(shown(DateTime(2027, 2, 1)), isNull, reason: 'January had a single run');
+    });
+
+    test('dismissing the December preview still shows the final year in January', () {
+      expect(shown(DateTime(2026, 12, 21), {'2026-preview'}), isNull);
+      expect(shown(DateTime(2027, 1, 3), {'2026-preview'}), '2026');
     });
 
     test('dismissed ones make way for the next, then nothing', () {

@@ -20,6 +20,9 @@ class GpxReceiverActivity : Activity() {
         /** One file waits at a time; a newer one replaces it. */
         fun incomingFile(activity: Activity) = File(activity.filesDir, "incoming.gpx")
 
+        /** Left when a file couldn't be copied, so the app can say so. */
+        fun failedMarker(activity: Activity) = File(activity.filesDir, "incoming.gpx.failed")
+
         /** One byte past the import limit is enough to report "too large". */
         const val MAX_BYTES = 10 * 1024 * 1024 + 1
     }
@@ -40,6 +43,7 @@ class GpxReceiverActivity : Activity() {
         }
         // Copy off the main thread (files can be up to 10 MB), then open the app.
         Thread {
+            var copied = false
             try {
                 contentResolver.openInputStream(uri)?.use { input ->
                     val target = incomingFile(this)
@@ -54,11 +58,14 @@ class GpxReceiverActivity : Activity() {
                             total += n
                         }
                     }
-                    tmp.renameTo(target)
+                    copied = tmp.renameTo(target)
                 }
             } catch (e: Exception) {
                 Log.w("GpxReceiverActivity", "Could not copy GPX file", e)
             }
+            try {
+                if (copied) failedMarker(this).delete() else failedMarker(this).createNewFile()
+            } catch (_: Exception) {}
             runOnUiThread {
                 packageManager.getLaunchIntentForPackage(packageName)?.let {
                     it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

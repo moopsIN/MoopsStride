@@ -1,6 +1,5 @@
 import 'package:stride/features/rewards/domain/streaks.dart';
 import 'package:stride/features/tracking/models/activity_model.dart';
-import 'package:stride/features/tracking/models/run_samples.dart';
 
 /// Personal records, in display order.
 enum RecordId {
@@ -25,44 +24,15 @@ enum RecordId {
   static const celebrated = [fastest1k, fastest5k, fastest10k, fastestHalf, longestRun];
 }
 
-/// Faster than this over a record distance is a GPS glitch, not a runner.
-const double maxPlausibleEffortKmH = 30;
-
-/// The quickest any stretch of [samples] covered [meters], in seconds of
-/// moving time, or null if the run didn't go that far. The start of the
-/// stretch is interpolated between samples, so it isn't tied to the 5 s grid.
-double? bestEffortSeconds(RunSamples samples, double meters) {
-  final s = samples.samples;
-  if (s.length < 2 || s.last.d - s.first.d < meters) return null;
-  double? best;
-  var i = 0;
-  for (var j = 1; j < s.length; j++) {
-    final target = s[j].d - meters;
-    if (target < s.first.d) continue;
-    while (i + 1 < j && s[i + 1].d <= target) {
-      i++;
-    }
-    // s[i].d <= target, and the stretch starts somewhere in sample i → i+1.
-    final a = s[i], b = s[i + 1];
-    final startT = b.d > a.d ? a.t + (target - a.d) / (b.d - a.d) * (b.t - a.t) : a.t.toDouble();
-    final seconds = s[j].t - startT;
-    if (seconds > 0 && (best == null || seconds < best)) best = seconds;
-  }
-  if (best == null || meters / best * 3.6 > maxPlausibleEffortKmH) return null;
-  return best;
-}
-
-/// A run's best times over each record distance, from its samples.
-class BestEfforts {
-  final Map<RecordId, double> seconds;
-  const BestEfforts(this.seconds);
-
-  static const none = BestEfforts({});
-
-  factory BestEfforts.fromSamples(RunSamples samples) => BestEfforts({
-        for (final id in RecordId.fastest) id: ?bestEffortSeconds(samples, id.meters!),
-      });
-}
+/// Faster than this over a record's distance isn't a runner: a GPS
+/// glitch or a bike ride. Set just above the world records (about 27, 24,
+/// 23 and 22 km/h), and applied to whole-run averages too.
+const Map<RecordId, double> maxPlausibleKmH = {
+  RecordId.fastest1k: 27,
+  RecordId.fastest5k: 24,
+  RecordId.fastest10k: 23,
+  RecordId.fastestHalf: 22,
+};
 
 /// One record: seconds for the fastest-distance records, metres for the
 /// longest run and biggest week, days for the streak.
@@ -96,9 +66,10 @@ class Records {
   bool get isEmpty => entries.isEmpty;
 
   /// Records over [runs]. Runs with samples (from 1.2) count their best
-  /// stretch from [efforts]; older runs count whole runs at least that long
-  /// by average pace. On a tie the earlier record stands.
-  static Records compute(Iterable<ActivityModel> runs, Map<String, BestEfforts> efforts) {
+  /// stretch ([ActivityModel.bestEfforts]); others count whole runs at least
+  /// that long by average pace. Anything faster than [maxPlausibleKmH] is
+  /// ignored. On a tie the earlier record stands.
+  static Records compute(Iterable<ActivityModel> runs) {
     final sorted = runs.toList()..sort((a, b) => a.startTime.compareTo(b.startTime));
     final out = <RecordId, RecordEntry>{};
 
@@ -109,13 +80,18 @@ class Records {
       }
     }
 
+    bool plausible(RecordId id, double seconds) =>
+        seconds > 0 && id.meters! / seconds * 3.6 <= maxPlausibleKmH[id]!;
+
     for (final run in sorted) {
-      final own = efforts[run.id];
+      final own = run.bestEfforts;
       for (final id in RecordId.fastest) {
         final meters = id.meters!;
-        double? seconds = own?.seconds[id];
+        double? seconds = own?.seconds[meters];
+        if (seconds != null && !plausible(id, seconds)) seconds = null;
         if (seconds == null && run.distanceMeters >= meters && run.durationSeconds > 0) {
           seconds = run.durationSeconds * meters / run.distanceMeters;
+          if (!plausible(id, seconds)) seconds = null;
         }
         if (seconds != null) offer(id, seconds, run.startTime, run.id, lowerWins: true);
       }

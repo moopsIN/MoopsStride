@@ -11,26 +11,34 @@ class RecapPeriod {
   final DateTime start;
   final DateTime end;
 
-  const RecapPeriod._(this.kind, this.start, this.end);
+  /// The year's card shown in late December, before the year is over. It's
+  /// dismissed separately from the final one shown in January.
+  final bool preview;
+
+  const RecapPeriod._(this.kind, this.start, this.end, {this.preview = false});
 
   factory RecapPeriod.month(int year, int month) =>
       RecapPeriod._(RecapKind.month, DateTime(year, month), DateTime(year, month + 1));
 
-  factory RecapPeriod.year(int year) => RecapPeriod._(RecapKind.year, DateTime(year), DateTime(year + 1));
+  factory RecapPeriod.year(int year, {bool preview = false}) =>
+      RecapPeriod._(RecapKind.year, DateTime(year), DateTime(year + 1), preview: preview);
 
   int get year => start.year;
   int get month => start.month;
 
-  /// Remembers a dismissal: "2026-11" or "2026".
-  String get key => kind == RecapKind.year ? '$year' : '$year-${month.toString().padLeft(2, '0')}';
+  /// Remembers a dismissal: "2026-11", "2026-preview" or "2026".
+  String get key => kind == RecapKind.year
+      ? (preview ? '$year-preview' : '$year')
+      : '$year-${month.toString().padLeft(2, '0')}';
 
   bool contains(DateTime t) => !t.isBefore(start) && t.isBefore(end);
 
   @override
-  bool operator ==(Object other) => other is RecapPeriod && other.kind == kind && other.start == start;
+  bool operator ==(Object other) =>
+      other is RecapPeriod && other.kind == kind && other.start == start && other.preview == preview;
 
   @override
-  int get hashCode => Object.hash(kind, start);
+  int get hashCode => Object.hash(kind, start, preview);
 
   @override
   String toString() => 'RecapPeriod($key)';
@@ -159,7 +167,7 @@ class Recap {
   /// user dismissed ([dismissed] holds [RecapPeriod.key]s).
   static Recap? toShow(DateTime now, Iterable<ActivityModel> runs, Set<String> dismissed) {
     final candidates = <RecapPeriod>[
-      if (now.month == 12 && now.day >= yearFromDecemberDay) RecapPeriod.year(now.year),
+      if (now.month == 12 && now.day >= yearFromDecemberDay) RecapPeriod.year(now.year, preview: true),
       if (now.month == 1) RecapPeriod.year(now.year - 1),
       if (now.day <= monthWindowDays) RecapPeriod.month(now.year, now.month - 1),
     ];

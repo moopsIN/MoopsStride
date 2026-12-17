@@ -35,8 +35,9 @@ void main() {
       expect(ask(savedRuns: 40), isTrue);
     });
 
-    test('after a celebration, whatever the run count', () {
-      expect(ask(moment: ReviewMoment.celebrationClosed, savedRuns: 1), isTrue);
+    test('after a celebration, from the second run', () {
+      expect(ask(moment: ReviewMoment.celebrationClosed, savedRuns: 1), isFalse);
+      expect(ask(moment: ReviewMoment.celebrationClosed, savedRuns: 2), isTrue);
     });
 
     test('never in the first 2 days after install', () {

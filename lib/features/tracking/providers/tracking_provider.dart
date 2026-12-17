@@ -34,6 +34,10 @@ enum TrackingNotice { runRecovered, locationLost }
 class TrackingState {
   final TrackingStatus status;
   final List<LatLng> routePoints;
+
+  /// Indices of [routePoints] that start a new stretch after a pause; the
+  /// map doesn't draw a line into them.
+  final List<int> routeBreaks;
   final double distanceMeters;
   final int durationSeconds;
   final DateTime? startTime;
@@ -50,6 +54,7 @@ class TrackingState {
   TrackingState({
     this.status = TrackingStatus.notStarted,
     this.routePoints = const [],
+    this.routeBreaks = const [],
     this.distanceMeters = 0.0,
     this.durationSeconds = 0,
     this.startTime,
@@ -64,6 +69,7 @@ class TrackingState {
   TrackingState copyWith({
     TrackingStatus? status,
     List<LatLng>? routePoints,
+    List<int>? routeBreaks,
     double? distanceMeters,
     int? durationSeconds,
     DateTime? startTime,
@@ -78,6 +84,7 @@ class TrackingState {
     return TrackingState(
       status: status ?? this.status,
       routePoints: routePoints ?? this.routePoints,
+      routeBreaks: routeBreaks ?? this.routeBreaks,
       distanceMeters: distanceMeters ?? this.distanceMeters,
       durationSeconds: durationSeconds ?? this.durationSeconds,
       startTime: startTime ?? this.startTime,
@@ -115,9 +122,16 @@ class TrackingState {
 class TrackingNotifier extends Notifier<TrackingState> {
   StreamSubscription<LocationFix>? _positionSubscription;
   StreamSubscription<StepCount>? _stepSubscription;
-  Timer? _timer;
-  Timer? _speedTimer;
-  Timer? _sampleTimer;
+  /// The one timer while tracking: ticks every second; the 5 s and 10 s
+  /// work runs from elapsed moving time, in a fixed order (see [_onTick]).
+  Timer? _ticker;
+  int _lastSampleSlot = 0;
+  int _lastCheckpointSlot = 0;
+
+  /// The run was restored after the app was killed, or lost location part
+  /// way: not a moment to ask for a review.
+  bool _interrupted = false;
+  bool get lastRunInterrupted => _interrupted;
 
   RouteRecorder _route = RouteRecorder();
   final RollingSpeed _speed = RollingSpeed();
@@ -198,8 +212,8 @@ class TrackingNotifier extends Notifier<TrackingState> {
     ));
   }
 
-  /// Every 10 s: speed over the last minute, and calories for the time since
-  /// the previous tick (ACSM walking/running equations scaled by BMR).
+  /// Every 5 s (with the sample): speed over the last minute, and calories
+  /// for the time since the previous tick (see `activityCalories`).
   void _tickSpeed() {
     final elapsed = _currentElapsed().inSeconds;
     final tickSeconds = elapsed - _lastCaloriesTickSeconds;
@@ -231,14 +245,21 @@ class TrackingNotifier extends Notifier<TrackingState> {
     ref.onDispose(() {
       // Nothing outlives the notifier: timers, streams, the lifecycle hook,
       // the speech engine, and the foreground service if a run was going.
-      final wasInRun = _inRun;
+      // The ticker runs exactly while the service does (state can't be
+      // read during disposal).
+      final serviceRunning = _ticker != null;
       _lifecycle?.dispose();
       _lifecycle = null;
       _stepSubscription?.cancel();
       _stepSubscription = null;
       _stopSensors();
       speech.release();
-      if (wasInRun) location.stopService();
+      if (serviceRunning) location.stopService();
+    });
+    // Spoken updates switched on mid-run start the voice; off stops it at once.
+    ref.listen<bool>(spokenUpdatesProvider, (previous, on) {
+      if (on && _inRun && _speechText == null) _prepareSpeech();
+      if (!on) speech.stop();
     });
     _initCurrentLocation();
     _initStepCounter();
@@ -280,7 +301,14 @@ class TrackingNotifier extends Notifier<TrackingState> {
     final cp = await _checkpoints.load();
     if (cp == null || !ref.mounted || state.status != TrackingStatus.notStarted) return;
 
-    _route = RouteRecorder(points: cp.route, distanceMeters: cp.distanceMeters)..markGap();
+    _route = RouteRecorder(
+      points: cp.route,
+      distanceMeters: cp.distanceMeters,
+      breaks: cp.samples?.routeBreaks ?? const [],
+    )..markGap();
+    _interrupted = true;
+    _lastSampleSlot = cp.elapsed.inSeconds ~/ RunSamples.intervalSeconds;
+    _lastCheckpointSlot = cp.elapsed.inSeconds ~/ 10;
     _splits = cp.splits;
     _accumulatedDuration = cp.elapsed;
     _lastResumedAt = null;
@@ -298,6 +326,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
       status: TrackingStatus.paused,
       startTime: cp.startTime,
       routePoints: _route.points,
+      routeBreaks: _route.breaks,
       distanceMeters: cp.distanceMeters,
       durationSeconds: cp.elapsed.inSeconds,
       currentSteps: cp.steps,
@@ -317,8 +346,19 @@ class TrackingNotifier extends Notifier<TrackingState> {
       steps: _runSteps,
       calories: state.caloriesEstimate,
       splits: _splits,
-      samples: _sampling ? _samples.snapshot : null,
+      samples: _sampling ? _recordedSamples : null,
     ));
+  }
+
+  /// The samples so far, with where the route breaks at pauses.
+  RunSamples get _recordedSamples => _samples.snapshot.withRouteBreaks(_route.breaks);
+
+  /// Wall-clock seconds paused so far (the run's clock time minus moving time).
+  int _pausedSoFar() {
+    final start = state.startTime;
+    if (start == null) return 0;
+    final paused = clock.now().difference(start) - _currentElapsed();
+    return paused.isNegative ? 0 : paused.inSeconds;
   }
 
   /// Permissions, the native location service, timers and the fix stream.
@@ -345,30 +385,10 @@ class TrackingNotifier extends Notifier<TrackingState> {
 
     if (!await locService.startService()) return false;
 
-    _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
-      if (state.status == TrackingStatus.active) {
-        _tickDuration();
-        _checkAutoPause();
-      } else if (state.status == TrackingStatus.paused && state.autoPaused) {
-        if (_autoPause.onPausedSteps(now: clock.now(), steps: _lastRawSteps)) _autoResume();
-      }
-    });
-    _speedTimer ??= Timer.periodic(const Duration(seconds: 10), (_) {
-      if (state.status == TrackingStatus.active) {
-        _tickSpeed();
-        _saveCheckpoint();
-      }
-    });
-    // Created after the speed timer, so on shared ticks the sample sees
-    // that tick's calories.
-    _sampleTimer ??= Timer.periodic(const Duration(seconds: RunSamples.intervalSeconds), (_) {
-      if (state.status == TrackingStatus.active) {
-        _recordSample();
-        _updateNotification();
-      }
-    });
+    _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
     _positionSubscription ??= locService.getPositionStream().listen(_onFix, onError: (e) {
       debugPrint("Position stream error: $e");
+      _interrupted = true;
       if (state.status == TrackingStatus.active) pauseTracking();
       _positionSubscription?.cancel();
       _positionSubscription = null;
@@ -377,13 +397,42 @@ class TrackingNotifier extends Notifier<TrackingState> {
     return true;
   }
 
+  /// Every second while tracking. The clock and auto-pause need a 1 s beat
+  /// only while someone can see the screen or auto-pause is on; otherwise
+  /// the screen-off run does its work every 5 s. That work runs from moving
+  /// time, so delayed or bunched-up timer ticks catch up with one sample,
+  /// in a fixed order: calories, then the sample that records them, then
+  /// the notification; a checkpoint every 10 s.
+  void _onTick() {
+    if (state.status == TrackingStatus.paused && state.autoPaused) {
+      if (_autoPause.onPausedSteps(now: clock.now(), steps: _lastRawSteps)) _autoResume();
+      return;
+    }
+    if (state.status != TrackingStatus.active) return;
+    final perSecond = _appVisible || ref.read(autoPauseProvider);
+    if (perSecond) {
+      _tickDuration();
+      _checkAutoPause();
+      if (state.status != TrackingStatus.active) return;
+    }
+    final elapsed = _currentElapsed().inSeconds;
+    final slot = elapsed ~/ RunSamples.intervalSeconds;
+    if (slot <= _lastSampleSlot) return;
+    _lastSampleSlot = slot;
+    if (!perSecond) _tickDuration();
+    _tickSpeed();
+    _recordSample();
+    _updateNotification();
+    final checkpointSlot = elapsed ~/ 10;
+    if (checkpointSlot > _lastCheckpointSlot) {
+      _lastCheckpointSlot = checkpointSlot;
+      _saveCheckpoint();
+    }
+  }
+
   void _stopSensors() {
-    _timer?.cancel();
-    _timer = null;
-    _speedTimer?.cancel();
-    _speedTimer = null;
-    _sampleTimer?.cancel();
-    _sampleTimer = null;
+    _ticker?.cancel();
+    _ticker = null;
     _positionSubscription?.cancel();
     _positionSubscription = null;
   }
@@ -412,6 +461,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
     state = state.copyWith(
       currentLocation: points.last,
       routePoints: points,
+      routeBreaks: _route.breaks,
       distanceMeters: _route.distanceMeters,
     );
 
@@ -438,8 +488,15 @@ class TrackingNotifier extends Notifier<TrackingState> {
     final locale = ref.read(appLocaleProvider);
     _text = RunAnnouncer.forLocale(locale);
     _speechText = null;
+    // The speech engine only starts when it's wanted (and starts mid-run if
+    // spoken updates are switched on then; see build).
+    if (ref.read(spokenUpdatesProvider)) _prepareSpeech();
+  }
+
+  void _prepareSpeech() {
+    final locale = ref.read(appLocaleProvider);
     ref.read(speechServiceProvider).prepare(locale.languageCode).then((tag) {
-      if (!ref.mounted || tag == null) return;
+      if (!ref.mounted || tag == null || !_inRun) return;
       _speechText = tag == locale.languageCode ? _text : RunAnnouncer.forLocale(const Locale('en'));
     });
   }
@@ -449,15 +506,20 @@ class TrackingNotifier extends Notifier<TrackingState> {
   void _say(String Function(RunAnnouncer t) phrase) {
     final text = _speechText;
     if (text == null || !ref.read(spokenUpdatesProvider)) return;
-    ref.read(speechServiceProvider).speak(phrase(text));
+    ref.read(speechServiceProvider).speak(phrase(text), headphonesOnly: ref.read(spokenHeadphonesOnlyProvider));
   }
 
   void _onAppLifecycle(AppLifecycleState lifecycle) {
     final visible = lifecycle == AppLifecycleState.resumed;
     if (visible == _appVisible) return;
     _appVisible = visible;
-    // Leaving the app: bring the notification up to date once.
-    if (!visible) _updateNotification(force: true);
+    // Leaving the app: bring the notification up to date once. Coming back:
+    // the clock may have been ticking every 5 s, so catch it up now.
+    if (!visible) {
+      _updateNotification(force: true);
+    } else if (state.status == TrackingStatus.active) {
+      _tickDuration();
+    }
   }
 
   @visibleForTesting
@@ -530,6 +592,9 @@ class TrackingNotifier extends Notifier<TrackingState> {
       _samples = SampleRecorder();
       _sampling = true;
       _lastAltitude = null;
+      _lastSampleSlot = 0;
+      _lastCheckpointSlot = 0;
+      _interrupted = false;
       _autoPause.watchForStop(armed: false);
 
       if (!await _startSensors()) return false;
@@ -541,6 +606,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
         status: TrackingStatus.active,
         startTime: now,
         routePoints: const [],
+        routeBreaks: const [],
         distanceMeters: 0,
         durationSeconds: 0,
         currentSteps: 0,
@@ -608,7 +674,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
       // Distance covered while paused isn't part of the run. After an
       // auto-pause the runner never meant to stop, so it carries on.
       _route.markGap();
-      _samples.markGap();
+      _samples.markGap(pausedSeconds: _pausedSoFar());
       _lastAltitude = null;
     }
     _lastResumedAt = clock.now();
@@ -646,7 +712,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
     final distance = state.distanceMeters;
     final duration = state.durationSeconds;
     final avgSpeedKmH = duration > 0 ? (distance / 1000) / (duration / 3600) : 0.0;
-    final samples = _sampling ? _samples.snapshot : null;
+    final samples = _sampling ? _recordedSamples : null;
 
     final run = ActivityModel(
       id: const Uuid().v4(),

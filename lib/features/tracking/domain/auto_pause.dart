@@ -13,6 +13,10 @@ class AutoPauseDetector {
   static const double stopSpeedKmH = 1.0;
   static const int stopSeconds = 8;
 
+  /// Without a step counter, a GPS dropout (a tunnel, trees, a poor fix)
+  /// looks just like stopping, so it takes longer to decide.
+  static const int stopSecondsWithoutSteps = 20;
+
   /// This many steps within [stopSeconds] means the runner is still moving,
   /// whatever the GPS says.
   static const int movingSteps = 5;
@@ -52,14 +56,15 @@ class AutoPauseDetector {
   bool shouldPause({required DateTime now, required double distanceMeters, required int? steps}) {
     if (_readings.isNotEmpty && distanceMeters > _readings.last.distance) _armed = true;
     _readings.add(_Reading(now, distanceMeters, steps));
-    // Keep one reading at least [stopSeconds] old to measure against.
-    while (_readings.length > 2 && now.difference(_readings[1].at).inMilliseconds >= stopSeconds * 1000) {
+    final window = steps == null ? stopSecondsWithoutSteps : stopSeconds;
+    // Keep one reading at least [window] old to measure against.
+    while (_readings.length > 2 && now.difference(_readings[1].at).inMilliseconds >= window * 1000) {
       _readings.removeAt(0);
     }
     if (!_armed) return false;
     final oldest = _readings.first;
     final elapsedMs = now.difference(oldest.at).inMilliseconds;
-    if (elapsedMs < stopSeconds * 1000) return false;
+    if (elapsedMs < window * 1000) return false;
 
     final kmh = (distanceMeters - oldest.distance) / (elapsedMs / 1000) * 3.6;
     if (kmh >= stopSpeedKmH) return false;

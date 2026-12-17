@@ -409,5 +409,11 @@
   "notificationTitle": "Stride zeichnet deine Aktivität auf",
   "profileLanguageTitle": "Sprache",
   "profileLanguageSystem": "Sprache des Telefons",
-  "profileLanguageSystemCurrent": "Sprache des Telefons ({language})"
+  "profileLanguageSystemCurrent": "Sprache des Telefons ({language})",
+  "gpxSuspiciousTitle": "Kein Lauf und kein Spaziergang?",
+  "gpxSuspiciousBody": "Das sieht nach einer Rad- oder Autofahrt aus (Ø {speed}). Es würde für deine Rekorde und Abzeichen zählen. Trotzdem importieren?",
+  "profileSpokenHeadphonesTitle": "Nur mit Kopfhörern",
+  "profileSpokenHeadphonesSubtitle": "Über den Telefonlautsprecher bleibt es still",
+  "trackingVoiceMute": "Sprachansagen stummschalten",
+  "trackingVoiceUnmute": "Sprachansagen einschalten"
 }

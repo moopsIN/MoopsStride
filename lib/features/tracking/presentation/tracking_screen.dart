@@ -10,10 +10,10 @@ import 'package:stride/features/rewards/presentation/badges_screen.dart';
 import 'package:stride/features/rewards/providers/rewards_provider.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:stride/features/progress/data/best_efforts_store.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:stride/features/tracking/providers/tracking_provider.dart';
+import 'package:stride/features/tracking/models/route_recorder.dart';
 import 'package:stride/theme/brutal_card.dart';
 import 'package:stride/core/config/secrets.dart';
 import 'package:stride/core/widgets/map_attribution.dart';
@@ -51,8 +51,14 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
 
   /// Imports a GPX file another app handed to Stride, if there is one.
   Future<void> _takeIncomingGpx() async {
-    final bytes = await _gpxFiles.takeIncoming();
-    if (bytes != null && mounted) await importGpxBytes(context, ref, bytes);
+    try {
+      final bytes = await _gpxFiles.takeIncoming();
+      if (bytes != null && mounted) await importGpxBytes(context, ref, bytes);
+    } on GpxReadFailed {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.l10n.gpxErrorRead)));
+      }
+    }
   }
 
   @override
@@ -101,7 +107,6 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
           saved = true;
         },
         store: ref.read(rewardsSeenStoreProvider),
-        bestEfforts: ref.read(bestEffortsStoreProvider),
       );
     } catch (e) {
       debugPrint('Rewards step failed: $e');
@@ -112,7 +117,13 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
 
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => RunSummaryScreen(activity: activity, unlocks: unlocks, justSaved: true),
+        // An interrupted run (restored after a kill, or location lost) is no
+        // moment to ask for a review.
+        builder: (_) => RunSummaryScreen(
+          activity: activity,
+          unlocks: unlocks,
+          mayAskForReview: !notifier.lastRunInterrupted,
+        ),
       ),
     );
 
@@ -302,6 +313,19 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
             ],
           ),
         ),
+        // Silence (or bring back) the voice without leaving the run.
+        IconButton(
+          tooltip: ref.watch(spokenUpdatesProvider) ? context.l10n.trackingVoiceMute : context.l10n.trackingVoiceUnmute,
+          icon: Icon(
+            ref.watch(spokenUpdatesProvider) ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+            color: c.ink,
+          ),
+          onPressed: () {
+            HapticFeedback.selectionClick();
+            final notifier = ref.read(spokenUpdatesProvider.notifier);
+            notifier.set(!ref.read(spokenUpdatesProvider));
+          },
+        ),
         Moop(size: 64, running: active, mood: active ? MoopMood.idle : MoopMood.sleepy),
       ],
     );
@@ -342,20 +366,16 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
                   ),
                   if (state.routePoints.length > 1)
                     PolylineLayer(polylines: [
-                      Polyline(
-                        points: state.routePoints,
-                        color: c.outline,
-                        strokeWidth: 9,
-                        strokeCap: StrokeCap.round,
-                        strokeJoin: StrokeJoin.round,
-                      ),
-                      Polyline(
-                        points: state.routePoints,
-                        color: c.go,
-                        strokeWidth: 5,
-                        strokeCap: StrokeCap.round,
-                        strokeJoin: StrokeJoin.round,
-                      ),
+                      // One line per stretch: nothing drawn across a pause.
+                      for (final color in [c.outline, c.go])
+                        for (final stretch in routeStretches(state.routePoints, state.routeBreaks))
+                          Polyline(
+                            points: stretch,
+                            color: color,
+                            strokeWidth: color == c.go ? 5 : 9,
+                            strokeCap: StrokeCap.round,
+                            strokeJoin: StrokeJoin.round,
+                          ),
                     ]),
                   if (here != null)
                     MarkerLayer(markers: [

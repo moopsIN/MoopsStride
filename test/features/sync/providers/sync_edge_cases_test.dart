@@ -168,6 +168,37 @@ void main() {
       expect(local.samples!.length, 20000, reason: 'the recording device keeps everything');
     });
 
+    test('best efforts stay on the device, and are worked out again on pull', () async {
+      final s = samples(720);
+      await LocalDatabase.instance.insertActivity(run('e1', s: s).toMap());
+      expect(await engine.syncUnsyncedActivities(), isTrue);
+      final doc = (await runs().doc('e1').get()).data()!;
+      expect(doc.containsKey('best_efforts'), isFalse);
+
+      await (await LocalDatabase.instance.database).delete('activities');
+      await engine.pullFromCloud('u');
+      final row = (await LocalDatabase.instance.getActivitySummaries()).single;
+      expect(row['best_efforts'], isNotNull);
+      expect(ActivityModel.fromMap(row).bestEfforts!.seconds[5000], isNotNull);
+    });
+
+    test('thinning a long route keeps the pause breaks pointing at the right points', () async {
+      final route = [for (var i = 0; i < 60000; i++) LatLng(22.7 + i * 1e-5, 75.8 + i * 1e-5)];
+      final s = samples(720).withRouteBreaks([30001, 45000]);
+      await LocalDatabase.instance.insertActivity(run('b1', s: s, route: route).toMap());
+      expect(await engine.syncUnsyncedActivities(), isTrue);
+      final doc = (await runs().doc('b1').get()).data()!;
+      final cloudRoute = decodeRoute(doc['route_polyline']);
+      final cloudBreaks = RunSamples.decode(doc['samples'])!.routeBreaks;
+      expect(cloudRoute.length, lessThan(60000));
+      expect(cloudBreaks, hasLength(2));
+      // Positions go through 6-decimal encoding, so compare loosely.
+      void same(LatLng a, LatLng b) => expect(a.latitude, closeTo(b.latitude, 1e-6));
+      same(cloudRoute[cloudBreaks[0]], route[30001]);
+      same(cloudRoute[cloudBreaks[0] - 1], route[30000]);
+      same(cloudRoute[cloudBreaks[1]], route[45000]);
+    });
+
     test('pulls coerce numbers and drop samples of the wrong type', () async {
       await runs().doc('a').set({...cloudRun('a', 10), 'samples': 42, 'elevation_gain': 40});
       await runs().doc('b').set(cloudRun('b', 10)); // pushed by 1.0.x

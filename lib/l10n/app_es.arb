@@ -409,5 +409,11 @@
   "notificationTitle": "Stride está registrando tu actividad",
   "profileLanguageTitle": "Idioma",
   "profileLanguageSystem": "Idioma del teléfono",
-  "profileLanguageSystemCurrent": "Idioma del teléfono ({language})"
+  "profileLanguageSystemCurrent": "Idioma del teléfono ({language})",
+  "gpxSuspiciousTitle": "¿No es una carrera ni una caminata?",
+  "gpxSuspiciousBody": "Parece un paseo en bici o en coche (media de {speed}). Contaría para tus récords e insignias. ¿Importarlo igual?",
+  "profileSpokenHeadphonesTitle": "Solo con auriculares",
+  "profileSpokenHeadphonesSubtitle": "Silencio por el altavoz del teléfono",
+  "trackingVoiceMute": "Silenciar avisos por voz",
+  "trackingVoiceUnmute": "Activar avisos por voz"
 }

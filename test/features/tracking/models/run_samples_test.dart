@@ -59,6 +59,59 @@ void main() {
     });
   });
 
+  group('pauses and route breaks', () {
+    test('paused time and route breaks round trip; steps are left out when none', () {
+      final samples = RunSamples(
+        [
+          const RunSample(t: 0, d: 0, kcal: 0),
+          const RunSample(t: 5, d: 14, kcal: 0.5),
+          const RunSample(t: 10, d: 28, kcal: 1),
+        ],
+        segmentStarts: [2],
+        pausedBefore: [95],
+        routeBreaks: [7],
+      );
+      final json = samples.encode();
+      final m = jsonDecode(json) as Map<String, dynamic>;
+      expect(m.containsKey('s'), isFalse, reason: 'no steps counted');
+      expect(m['p'], [95]);
+      expect(m['r'], [7]);
+      final back = RunSamples.decode(json)!;
+      expect(back.pausedBefore, [95]);
+      expect(back.routeBreaks, [7]);
+      expect(back.samples.every((s) => s.steps == 0), isTrue);
+    });
+
+    test('clock time paused before a moment of moving time', () {
+      final samples = RunSamples(
+        [for (var i = 0; i < 6; i++) RunSample(t: i * 5, d: i * 14.0, kcal: 0)],
+        segmentStarts: [2, 4],
+        pausedBefore: [60, 90],
+      );
+      expect(samples.pausedBeforeTime(4), 0);
+      expect(samples.pausedBeforeTime(10), 60);
+      expect(samples.pausedBeforeTime(19), 60);
+      expect(samples.pausedBeforeTime(20), 90);
+    });
+
+    test('the recorder keeps the paused total with each new segment', () {
+      final r = SampleRecorder()
+        ..record(const RunSample(t: 0, d: 0, kcal: 0))
+        ..markGap(pausedSeconds: 30)
+        ..record(const RunSample(t: 5, d: 10, kcal: 0.4))
+        ..markGap(pausedSeconds: 75)
+        ..record(const RunSample(t: 10, d: 20, kcal: 0.8));
+      expect(r.snapshot.segmentStarts, [1, 2]);
+      expect(r.snapshot.pausedBefore, [30, 75]);
+    });
+
+    test('older files without pause times read as zero', () {
+      final back = RunSamples.decode('{"t":[0,5,10],"d":[0,1,2],"c":[0,0,0],"s":[0,0,0],"g":[2]}')!;
+      expect(back.pausedBefore, [0]);
+      expect(back.routeBreaks, isEmpty);
+    });
+  });
+
   group('recorder', () {
     test('a sample at the same second replaces the last; earlier ones are ignored', () {
       final r = SampleRecorder()

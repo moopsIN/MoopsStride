@@ -10,14 +10,26 @@ LatLng north(double meters) => LatLng(meters / 111195, 0);
 
 void main() {
   group('pausing', () {
-    test('pauses 8 s after the runner stops', () {
+    test('pauses 8 s after the runner stops (step counter quiet)', () {
       final d = AutoPauseDetector()..watchForStop(armed: false);
       int? pausedAt;
       for (var t = 0; t <= 40 && pausedAt == null; t++) {
         final meters = (t <= 20 ? t : 20) * 3.0; // 10.8 km/h, then stopped
-        if (d.shouldPause(now: at(t), distanceMeters: meters, steps: null)) pausedAt = t;
+        final steps = 1000 + (t <= 20 ? t * 3 : 60);
+        if (d.shouldPause(now: at(t), distanceMeters: meters, steps: steps)) pausedAt = t;
       }
       expect(pausedAt, 28);
+    });
+
+    test('without a step counter it waits 20 s, as a dropout looks the same', () {
+      final d = AutoPauseDetector()..watchForStop(armed: false);
+      int? pausedAt;
+      for (var t = 0; t <= 60 && pausedAt == null; t++) {
+        final meters = (t <= 20 ? t : 20) * 3.0;
+        if (d.shouldPause(now: at(t), distanceMeters: meters, steps: null)) pausedAt = t;
+      }
+      // At 39 s: 3 m in the last 20 s, under 1 km/h.
+      expect(pausedAt, 39);
     });
 
     test('a slow walk (route growing in 3.4 m steps) never pauses', () {
@@ -39,7 +51,7 @@ void main() {
       final d = AutoPauseDetector()..watchForStop(armed: true);
       var paused = false;
       for (var t = 0; t <= 8; t++) {
-        paused = d.shouldPause(now: at(t), distanceMeters: 100, steps: null);
+        paused = d.shouldPause(now: at(t), distanceMeters: 100, steps: 500);
       }
       expect(paused, isTrue);
     });

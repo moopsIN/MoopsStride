@@ -20,10 +20,12 @@ class SpeechService {
     }
   }
 
-  /// Queues [text] after anything already being spoken.
-  Future<void> speak(String text) async {
+  /// Queues [text] after anything already being spoken. With
+  /// [headphonesOnly], nothing is said unless headphones are connected.
+  /// Nothing is said either if other audio holds focus (a call, say).
+  Future<void> speak(String text, {bool headphonesOnly = false}) async {
     try {
-      await _channel.invokeMethod('speak', text);
+      await _channel.invokeMethod('speak', {'text': text, 'headphonesOnly': headphonesOnly});
     } catch (e) {
       debugPrint('Could not speak: $e');
     }

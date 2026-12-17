@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:latlong2/latlong.dart';
+import 'package:stride/features/tracking/models/best_efforts.dart';
 import 'package:stride/features/tracking/models/run_samples.dart';
 import 'package:stride/features/tracking/models/split.dart';
 
@@ -45,6 +46,15 @@ class ActivityModel {
   /// Metres climbed, or null when the run had no altitude data.
   final double? elevationGainMeters;
 
+  /// As stored in the local `best_efforts` column (summary rows carry it,
+  /// though not the samples).
+  final BestEfforts? _storedBestEfforts;
+
+  /// Best times over the record distances: stored, or worked out from the
+  /// samples. Null for runs without samples (records then use the average).
+  late final BestEfforts? bestEfforts =
+      _storedBestEfforts ?? (samples == null || samples!.isEmpty ? null : BestEfforts.fromSamples(samples!));
+
   double get avgSpeedKmH {
     if (durationSeconds == 0) return 0.0;
     final hours = durationSeconds / 3600.0;
@@ -67,7 +77,8 @@ class ActivityModel {
     this.splitUnitMeters = 1000,
     this.samples,
     this.elevationGainMeters,
-  });
+    BestEfforts? bestEfforts,
+  }) : _storedBestEfforts = bestEfforts;
 
   Map<String, dynamic> toMap() {
     return {
@@ -90,6 +101,8 @@ class ActivityModel {
             }),
       'samples': samples == null || samples!.isEmpty ? null : samples!.encode(),
       'elevation_gain': elevationGainMeters,
+      // Local only (never synced): saves reading samples for records.
+      'best_efforts': bestEfforts?.encode(),
     };
   }
 
@@ -128,6 +141,7 @@ class ActivityModel {
       splitUnitMeters: splitUnit,
       samples: RunSamples.decode(map['samples']),
       elevationGainMeters: (map['elevation_gain'] as num?)?.toDouble(),
+      bestEfforts: BestEfforts.decode(map['best_efforts']),
     );
   }
 }

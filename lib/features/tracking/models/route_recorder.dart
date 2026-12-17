@@ -14,6 +14,21 @@ double haversineMeters(LatLng start, LatLng end) {
   return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
 }
 
+/// [points] cut at [breaks] (indices that start a new stretch after a
+/// pause), so a map or GPX file doesn't join where the runner went while
+/// paused. Out-of-range or unordered breaks are ignored.
+List<List<LatLng>> routeStretches(List<LatLng> points, List<int> breaks) {
+  final stretches = <List<LatLng>>[];
+  var from = 0;
+  for (final b in breaks) {
+    if (b <= from || b >= points.length) continue;
+    stretches.add(points.sublist(from, b));
+    from = b;
+  }
+  if (from < points.length) stretches.add(points.sublist(from));
+  return stretches;
+}
+
 /// Turns raw GPS fixes into a route and a distance, tuned for walking and
 /// running. Pure, so the filtering rules can be tested without a device.
 class RouteRecorder {
@@ -25,18 +40,24 @@ class RouteRecorder {
   static const double minMoveMeters = 3.0;
 
   final List<LatLng> _points;
+  final List<int> _breaks;
   double _distance;
 
   /// Set by [markGap] (on resume): the next fix starts from where the runner
   /// is now, without counting the distance covered while paused.
   bool _gap = false;
 
-  RouteRecorder({List<LatLng> points = const [], double distanceMeters = 0})
+  RouteRecorder({List<LatLng> points = const [], double distanceMeters = 0, List<int> breaks = const []})
       : _points = [...points],
+        _breaks = [...breaks],
         _distance = distanceMeters;
 
   List<LatLng> get points => List.unmodifiable(_points);
   double get distanceMeters => _distance;
+
+  /// Indices of points that start a new stretch after a pause: the map
+  /// doesn't draw a line into them, and GPX starts a new segment there.
+  List<int> get breaks => List.unmodifiable(_breaks);
 
   void markGap() => _gap = true;
 
@@ -59,6 +80,7 @@ class RouteRecorder {
     _points.add(point);
     if (_gap) {
       _gap = false;
+      _breaks.add(_points.length - 1);
     } else {
       _distance += moved;
     }

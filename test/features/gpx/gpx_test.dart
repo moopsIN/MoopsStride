@@ -9,6 +9,7 @@ import 'package:stride/features/gpx/domain/gpx_import.dart';
 import 'package:stride/features/tracking/domain/calories.dart';
 import 'package:stride/features/tracking/domain/run_breakdown.dart';
 import 'package:stride/features/tracking/models/activity_model.dart';
+import 'package:stride/features/tracking/models/run_samples.dart';
 
 import '../../helpers/synthetic_runs.dart';
 
@@ -46,10 +47,11 @@ void main() {
       expect(run.endTime.difference(run.startTime).inSeconds, 1440 + 600);
     });
 
-    test('several track segments a short stop apart join up', () {
+    test('a new track segment is a pause, however short', () {
       final run = import(fixture('multi_segment.gpx'));
-      expect(run.durationSeconds, 360 + 30 + 360, reason: 'a 30 s gap is not a pause');
+      expect(run.durationSeconds, 360 + 360, reason: 'the 30 s between segments is paused time');
       expect(run.distanceMeters, closeTo(2000, 10));
+      expect(run.samples!.pausedBefore, [30]);
     });
 
     test('time zone offsets are honoured', () {
@@ -78,6 +80,51 @@ void main() {
     test('over 10 MB, before parsing anything', () {
       final huge = Uint8List(GpxImport.maxBytes + 1);
       expect(() => import(huge), fails(GpxError.tooLarge));
+    });
+  });
+
+  group('not a run?', () {
+    String track(String? type, double metersPerPoint) => [
+          '<?xml version="1.0"?><gpx version="1.1"><trk>',
+          if (type != null) '<type>$type</type>',
+          '<trkseg>',
+          for (var i = 0; i < 60; i++)
+            '<trkpt lat="${15 + i * metersPerPoint / 111195}" lon="73.5">'
+                '<time>${DateTime.utc(2026, 11, 8, 7).add(Duration(seconds: i * 5)).toIso8601String()}</time></trkpt>',
+          '</trkseg></trk></gpx>',
+        ].join();
+    GpxImportResult read(String gpx) => GpxImport.read(Uint8List.fromList(utf8.encode(gpx)),
+        body: const BodyProfile(), splitUnitMeters: 1000, id: 'x');
+
+    test('a declared ride is flagged; runs, walks and hikes are not', () {
+      expect(read(track('cycling', 14)).notOnFoot, isTrue);
+      expect(read(track('Ride', 14)).notOnFoot, isTrue);
+      expect(read(track('running', 14)).suspicious, isFalse);
+      expect(read(track('Trail Running', 14)).suspicious, isFalse);
+      expect(read(track('hiking', 6)).suspicious, isFalse);
+      expect(read(track('9', 14)).suspicious, isFalse, reason: "Strava's number for a run");
+      expect(read(track(null, 14)).suspicious, isFalse);
+    });
+
+    test('an average over 20 km/h is flagged whatever the file says', () {
+      final fast = read(track('running', 35)); // 25 km/h
+      expect(fast.tooFast, isTrue);
+      expect(fast.suspicious, isTrue);
+    });
+
+    test('a single GPS jump is skipped; its time still counts', () {
+      final points = [
+        for (var i = 0; i < 30; i++) (i == 15 ? 15.01 : 15 + i * 14 / 111195, i * 5), // 1.1 km jump at 75 s
+      ];
+      final gpx = [
+        '<?xml version="1.0"?><gpx version="1.1"><trk><trkseg>',
+        for (final (lat, t) in points)
+          '<trkpt lat="$lat" lon="73.5"><time>${DateTime.utc(2026, 11, 8, 7).add(Duration(seconds: t)).toIso8601String()}</time></trkpt>',
+        '</trkseg></trk></gpx>',
+      ].join();
+      final run = read(gpx).run;
+      expect(run.distanceMeters, closeTo(29 * 14, 20));
+      expect(run.durationSeconds, 145);
     });
   });
 
@@ -154,6 +201,42 @@ void main() {
       final back = import(Uint8List.fromList(utf8.encode(text)));
       expect(back.distanceMeters, closeTo(withRoute.distanceMeters, withRoute.distanceMeters * 0.01));
       expect(back.elevationGainMeters, greaterThan(10));
+    });
+  });
+
+  group('pauses survive export and import', () {
+    test('a manual pause: own segment, clock time kept, the jump not counted', () {
+      // 1 km, a 3-minute pause during which the runner moved 400 m, 1 km more.
+      final first = syntheticRun([leg(360, 10)], start: DateTime(2026, 11, 8, 7));
+      final route = <LatLng>[
+        for (var i = 0; i <= 80; i++) LatLng(15 + i * 12.5 / 111195, 73.5),
+        for (var i = 0; i <= 80; i++) LatLng(15 + (1400 + i * 12.5) / 111195, 73.5),
+      ];
+      final s = first.samples!.samples;
+      final samples = RunSamples(
+        [...s, for (final x in s.skip(1)) RunSample(t: 360 + x.t, d: 1000 + x.d, kcal: x.kcal * 2)],
+        segmentStarts: [s.length],
+        pausedBefore: [180],
+        routeBreaks: [81],
+      );
+      final run = ActivityModel(
+        id: 'paused',
+        type: 'run',
+        startTime: DateTime(2026, 11, 8, 7),
+        endTime: DateTime(2026, 11, 8, 7, 15),
+        distanceMeters: 2000,
+        durationSeconds: 720,
+        avgPace: 6,
+        caloriesEstimate: 120,
+        routePoints: route,
+        samples: samples,
+      );
+      final text = gpxFor(run);
+      expect(RegExp('<trkseg>').allMatches(text), hasLength(2));
+      final back = import(Uint8List.fromList(utf8.encode(text)));
+      expect(back.distanceMeters, closeTo(2000, 20));
+      expect(back.durationSeconds, closeTo(720, 2));
+      expect(back.endTime.difference(back.startTime).inSeconds, closeTo(900, 2));
     });
   });
 

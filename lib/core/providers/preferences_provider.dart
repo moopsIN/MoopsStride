@@ -20,15 +20,16 @@ class PreferencesNotifier extends Notifier<bool> {
   }
 
   /// A user's choice: saved to the synced profile so other devices follow.
-  /// A weekly goal is rounded to a whole 5 in the new unit (10 km → 5 mi),
-  /// rather than becoming an odd 6.2 mi.
+  /// A preset weekly goal is rounded to a whole 5 in the new unit (10 km →
+  /// 5 mi) rather than becoming an odd 6.2 mi; a custom goal is left exact.
   Future<void> setKm(bool isKm) async {
     final changed = state != isKm;
     applyFromProfile(isKm);
     final db = LocalDatabase.instance;
     if (!await db.setUnitsPreference(isKm ? 'km' : 'mi')) return;
     final goal = (await db.getUserProfile())?['weekly_goal_m'];
-    if (changed && goal is num && goal > 0) {
+    final wasPreset = goal is num && WeeklyGoal.presetFor(goal.toDouble(), isKm: !isKm) != null;
+    if (changed && goal is num && goal > 0 && wasPreset) {
       await db.updateUserProfile({'weekly_goal_m': WeeklyGoal.snapToUnit(goal.toDouble(), isKm: isKm)});
       ref.invalidate(profileProvider);
     }
@@ -110,6 +111,24 @@ class DeviceSwitchNotifier extends Notifier<bool> {
 /// Voice at each km/mi and at the finish. On by default; device only.
 final spokenUpdatesProvider =
     NotifierProvider<DeviceSwitchNotifier, bool>(() => DeviceSwitchNotifier('spokenUpdates', fallback: true));
+
+/// Speak only when headphones are connected, never through the speaker.
+/// Off for new users; on for people updating from 1.0.x (see
+/// [migrateSpokenUpdatesDefault]), so a phone doesn't start talking in
+/// public without warning. Device only.
+final spokenHeadphonesOnlyProvider = NotifierProvider<DeviceSwitchNotifier, bool>(
+    () => DeviceSwitchNotifier(spokenHeadphonesOnlyKey, fallback: false));
+
+const spokenHeadphonesOnlyKey = 'spokenHeadphonesOnly';
+
+/// On the first launch of 1.2: people who already used the app (they have
+/// a profile) get spoken updates through headphones only. New installs keep
+/// the plain default. Runs once.
+Future<void> migrateSpokenUpdatesDefault(SharedPreferences prefs) async {
+  if (prefs.containsKey(spokenHeadphonesOnlyKey)) return;
+  final existingUser = await LocalDatabase.instance.getUserProfile() != null;
+  await prefs.setBool(spokenHeadphonesOnlyKey, existingUser);
+}
 
 /// Pause when the runner stops, resume when they go. Off by default; device only.
 final autoPauseProvider = NotifierProvider<DeviceSwitchNotifier, bool>(() => DeviceSwitchNotifier('autoPause', fallback: false));

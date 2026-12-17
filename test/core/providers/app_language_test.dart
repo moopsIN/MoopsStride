@@ -3,6 +3,8 @@ import 'dart:ui' show Locale;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:stride/core/database/local_db.dart';
 import 'package:stride/core/providers/preferences_provider.dart';
 import 'package:stride/features/tracking/providers/tracking_provider.dart';
 
@@ -13,6 +15,30 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     prefs = await SharedPreferences.getInstance();
+  });
+
+  group('spoken updates through headphones only', () {
+    setUpAll(() {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+      LocalDatabase.pathOverride = inMemoryDatabasePath;
+    });
+
+    test('on for people updating (they have a profile), off for new installs, set once', () async {
+      final db = LocalDatabase.instance;
+      await (await db.database).delete('user_profile');
+      await migrateSpokenUpdatesDefault(prefs);
+      expect(prefs.getBool(spokenHeadphonesOnlyKey), isFalse, reason: 'new install');
+
+      await prefs.remove(spokenHeadphonesOnlyKey);
+      await db.updateUserProfile({'goal': 'Fun'});
+      await migrateSpokenUpdatesDefault(prefs);
+      expect(prefs.getBool(spokenHeadphonesOnlyKey), isTrue, reason: 'updating from 1.0.x');
+
+      await prefs.setBool(spokenHeadphonesOnlyKey, false); // the user's own choice
+      await migrateSpokenUpdatesDefault(prefs);
+      expect(prefs.getBool(spokenHeadphonesOnlyKey), isFalse);
+    });
   });
 
   test('follows the phone by default', () {
