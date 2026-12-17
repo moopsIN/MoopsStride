@@ -47,8 +47,20 @@ class FakeLocationService extends NativeLocationService {
   Future<bool> isIgnoringBatteryOptimizations() async => true;
 
   final notifications = <String?>[];
+  final notificationRunning = <bool>[];
+  final notificationElapsed = <Duration>[];
   @override
-  Future<void> updateNotification(String? text) async => notifications.add(text);
+  Future<void> updateNotification(String? text, {Duration elapsed = Duration.zero, bool running = false}) async {
+    notifications.add(text);
+    notificationRunning.add(running);
+    notificationElapsed.add(elapsed);
+  }
+
+  void clearNotifications() {
+    notifications.clear();
+    notificationRunning.clear();
+    notificationElapsed.clear();
+  }
 
   void fix(double northMeters, {double accuracy = 5, double lat = 0, double? lng, double? altitude}) {
     fixes.add(LocationFix(
@@ -66,9 +78,12 @@ class FakeSpeech extends SpeechService {
   /// The voice prepare() reports; null means no speech on this phone.
   String? voice = 'en';
   final spoken = <String>[];
+  int released = 0;
 
   @override
   Future<String?> prepare(String languageTag) async => voice;
+  @override
+  Future<void> release() async => released++;
   @override
   Future<void> speak(String text) async => spoken.add(text);
   @override
@@ -700,25 +715,77 @@ void main() {
   });
 
   group('notification', () {
-    test('live stats every 5 s while running, frozen with Paused while paused', () => inFakeTime((async) {
+    /// Running at 10.8 km/h for [seconds]: 6 m every 2 s.
+    void jog(FakeAsync async, int seconds, {double from = 0}) {
+      for (var t = 0; t < seconds; t += 2) {
+        loc.fix(from + t * 3.0);
+        async.elapse(const Duration(seconds: 2));
+      }
+    }
+
+    test('starts with a ticking clock and just distance and speed in the text', () => inFakeTime((async) {
+          final c = makeContainer();
+          settle(async, c.read(trackingProvider.notifier).startTracking());
+          expect(loc.notifications.single, '0.00 km · -- km/h');
+          expect(loc.notificationRunning.single, isTrue);
+          expect(loc.notificationElapsed.single, Duration.zero);
+          c.dispose();
+        }));
+
+    test('in the background: refreshed at most every 30 s', () => inFakeTime((async) {
           final c = makeContainer();
           final n = c.read(trackingProvider.notifier);
           settle(async, n.startTracking());
-          expect(loc.notifications, hasLength(1), reason: 'shown as the run starts');
-          loc.fix(0);
-          async.elapse(const Duration(seconds: 12)); // updates at 5 and 10 s
-          expect(loc.notifications, hasLength(3));
-          expect(loc.notifications.last, startsWith('00:10 · 0.00 km · '));
+          n.debugSetAppVisible(true);
+          n.debugSetAppVisible(false); // leaving the app refreshes once
+          loc.clearNotifications();
+          jog(async, 120);
+          // The 5 s tick would allow 24; the throttle lets through one per 30 s.
+          expect(loc.notifications, hasLength(4));
+          expect(loc.notificationRunning.every((r) => r), isTrue);
+          expect(loc.notificationElapsed.map((e) => e.inSeconds), [30, 60, 90, 120]);
+          c.dispose();
+        }));
 
+    test('in the app: no routine updates; leaving the app refreshes once', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          n.debugSetAppVisible(true);
+          loc.clearNotifications();
+          jog(async, 90);
+          expect(loc.notifications, isEmpty);
+          n.debugSetAppVisible(false);
+          expect(loc.notifications.single, startsWith('0.26 km · '));
+          c.dispose();
+        }));
+
+    test('unchanged text is not sent again', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          n.debugSetAppVisible(false);
+          loc.clearNotifications();
+          loc.fix(0);
+          async.elapse(const Duration(minutes: 3)); // standing still: "0.00 km · -- km/h"
+          expect(loc.notifications, isEmpty);
+          c.dispose();
+        }));
+
+    test('pause and resume always go out; the clock stops while paused', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          n.debugSetAppVisible(true); // even with the app open
+          loc.fix(0);
+          async.elapse(const Duration(seconds: 12));
           n.pauseTracking();
           expect(loc.notifications.last, 'Paused · 00:12 · 0.00 km');
+          expect(loc.notificationRunning.last, isFalse);
           async.elapse(const Duration(minutes: 1));
-          expect(loc.notifications, hasLength(4), reason: 'nothing while paused');
-
-          settle(async, n.resumeTracking()); // at 72 s, 12 s into the run
-          async.elapse(const Duration(seconds: 5)); // timer tick at 75 s
-          expect(loc.notifications, hasLength(6));
-          expect(loc.notifications.last, startsWith('00:15 · '));
+          settle(async, n.resumeTracking());
+          expect(loc.notificationRunning.last, isTrue);
+          expect(loc.notificationElapsed.last, const Duration(seconds: 12));
           c.dispose();
         }));
 
@@ -729,10 +796,48 @@ void main() {
           loc.fix(0);
           loc.fix(500);
           async.elapse(const Duration(seconds: 5));
-          expect(loc.notifications.last, startsWith('00:05 · 0,31 mi · '));
+          n.debugSetAppVisible(true);
+          n.debugSetAppVisible(false);
+          expect(loc.notifications.last, startsWith('0,31 mi · '));
           n.pauseTracking();
           expect(loc.notifications.last, 'Pausiert · 00:05 · 0,31 mi');
           c.dispose();
+        }));
+  });
+
+  group('disposal', () {
+    test('the voice is freed when a run ends, and again on reset', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          async.elapse(const Duration(seconds: 40));
+          settle(async, n.stopTracking());
+          expect(speech.released, 1);
+          n.reset();
+          expect(speech.released, 2);
+          c.dispose();
+        }));
+
+    test('disposing mid-run stops the service, the timers and the voice', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          async.elapse(const Duration(seconds: 10));
+          final updates = loc.notifications.length;
+          c.dispose();
+          async.flushMicrotasks();
+          expect(loc.stops, 1);
+          expect(speech.released, greaterThanOrEqualTo(1));
+          async.elapse(const Duration(minutes: 2));
+          expect(loc.notifications, hasLength(updates), reason: 'no timer survives');
+          expect(async.periodicTimerCount, 0);
+        }));
+
+    test('disposing when idle leaves the service alone', () => inFakeTime((async) {
+          final c = makeContainer();
+          async.flushMicrotasks();
+          c.dispose();
+          expect(loc.stops, 0);
         }));
   });
 

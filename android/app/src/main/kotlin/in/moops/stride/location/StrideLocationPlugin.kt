@@ -60,7 +60,12 @@ class StrideLocationPlugin : FlutterPlugin, MethodCallHandler, EventChannel.Stre
             "updateNotification" -> {
                 // Live stats, formatted and localized in Dart. Ignored if the
                 // service isn't running (e.g. a late update after stop).
-                StrideLocationService.instance?.updateText(call.arguments as? String)
+                val args = call.arguments as? Map<*, *>
+                StrideLocationService.instance?.updateNotification(
+                    args?.get("text") as? String,
+                    (args?.get("elapsedMs") as? Number)?.toLong(),
+                    args?.get("running") == true,
+                )
                 result.success(true)
             }
             "isIgnoringBatteryOptimizations" -> {
@@ -121,7 +126,15 @@ class StrideLocationPlugin : FlutterPlugin, MethodCallHandler, EventChannel.Stre
         StrideLocationService.eventSink = null
     }
 
+    /**
+     * The Flutter engine (where the run is recorded) is going away: stop
+     * tracking with it, so GPS, the foreground service and its notification
+     * don't outlive the app. The run itself is checkpointed and comes back
+     * on next launch.
+     */
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        StrideLocationService.eventSink = null
+        context?.let { it.stopService(Intent(it, StrideLocationService::class.java)) }
         methodChannel.setMethodCallHandler(null)
         eventChannel.setStreamHandler(null)
         speechChannel.setMethodCallHandler(null)

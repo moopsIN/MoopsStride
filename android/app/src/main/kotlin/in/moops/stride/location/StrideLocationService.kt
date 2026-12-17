@@ -31,6 +31,9 @@ class StrideLocationService : Service() {
     private var locationCallback: LocationCallback? = null
     private var notificationBuilder: NotificationCompat.Builder? = null
 
+    /** Set once the service is going away: no notification may be posted after. */
+    private var stopping = false
+
     // This lets StrideLocationPlugin pass the EventSink reference, and reach
     // the running service to update its notification.
     companion object {
@@ -45,13 +48,24 @@ class StrideLocationService : Service() {
     }
 
     /**
-     * Shows live stats (e.g. "18:15 · 3.05 km · 11.3 km/h") in the ongoing
-     * notification. Quiet by design: the channel is low importance and the
-     * notification only alerts once. Null restores the default text.
+     * Shows live stats in the ongoing notification. Built to be cheap:
+     * while [running], the elapsed time is a system chronometer that ticks
+     * on its own (the app never updates it), so [text] only carries
+     * distance and speed and changes rarely. Paused, the chronometer stops
+     * and [text] holds the frozen time. Quiet: low-importance channel,
+     * alerts only once. Null text restores the default wording.
      */
-    fun updateText(text: String?) {
+    fun updateNotification(text: String?, elapsedMs: Long?, running: Boolean) {
+        if (stopping) return
         val builder = notificationBuilder ?: return
         builder.setContentText(text ?: getString(R.string.tracking_notification_text))
+        if (running && elapsedMs != null) {
+            builder.setWhen(System.currentTimeMillis() - elapsedMs)
+                .setUsesChronometer(true)
+                .setShowWhen(true)
+        } else {
+            builder.setUsesChronometer(false).setShowWhen(false)
+        }
         try {
             NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, builder.build())
         } catch (e: SecurityException) {
@@ -116,6 +130,7 @@ class StrideLocationService : Service() {
     /// stop tracking too instead of leaving an orphaned GPS notification.
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
+        stopping = true
         stopSelf()
     }
 
@@ -183,9 +198,11 @@ class StrideLocationService : Service() {
     }
 
     override fun onDestroy() {
+        stopping = true
         super.onDestroy()
         if (instance === this) instance = null
         notificationBuilder = null
+        eventSink = null
         locationCallback?.let {
             fusedLocationClient.removeLocationUpdates(it)
         }
@@ -194,6 +211,9 @@ class StrideLocationService : Service() {
         } else {
             stopForeground(true)
         }
+        // Belt and braces: an update posted with notify() is a plain
+        // notification, which stopForeground alone wouldn't remove.
+        NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID)
     }
 
     override fun onBind(intent: Intent?): IBinder? {

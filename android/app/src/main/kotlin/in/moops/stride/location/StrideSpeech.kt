@@ -25,6 +25,8 @@ import java.util.Locale
  *   "en" when that voice isn't installed, or null if speech is unavailable.
  * - `speak(text)` → queues an utterance.
  * - `stop()` → drops anything queued and releases audio focus.
+ * - `release()` → frees the speech engine once anything queued has been
+ *   said (after a run); the next `prepare` starts it again.
  */
 class StrideSpeech(private val context: Context) : MethodChannel.MethodCallHandler {
     private var tts: TextToSpeech? = null
@@ -33,6 +35,10 @@ class StrideSpeech(private val context: Context) : MethodChannel.MethodCallHandl
     private val pendingPrepare = mutableListOf<Pair<String, MethodChannel.Result>>()
     private var focusRequest: AudioFocusRequest? = null
     private var pendingUtterances = 0
+    private var releaseWhenIdle = false
+
+    /** Bumped on shutdown, so a late init callback from a released engine is ignored. */
+    private var generation = 0
 
     private val audioManager: AudioManager
         get() = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -55,11 +61,17 @@ class StrideSpeech(private val context: Context) : MethodChannel.MethodCallHandl
                 abandonFocus()
                 result.success(true)
             }
+            "release" -> {
+                // Let the finish summary play out, then let the engine go.
+                if (pendingUtterances == 0) shutdown() else releaseWhenIdle = true
+                result.success(true)
+            }
             else -> result.notImplemented()
         }
     }
 
     private fun prepare(tag: String, result: MethodChannel.Result) {
+        releaseWhenIdle = false
         if (failed) {
             result.success(null)
             return
@@ -70,7 +82,9 @@ class StrideSpeech(private val context: Context) : MethodChannel.MethodCallHandl
         }
         pendingPrepare.add(tag to result)
         if (tts != null) return // Still starting up.
+        val gen = generation
         tts = TextToSpeech(context) { status ->
+            if (gen != generation) return@TextToSpeech
             ready = status == TextToSpeech.SUCCESS
             failed = !ready
             if (ready) {
@@ -118,7 +132,10 @@ class StrideSpeech(private val context: Context) : MethodChannel.MethodCallHandl
     private fun finished() {
         android.os.Handler(context.mainLooper).post {
             pendingUtterances = (pendingUtterances - 1).coerceAtLeast(0)
-            if (pendingUtterances == 0) abandonFocus()
+            if (pendingUtterances == 0) {
+                abandonFocus()
+                if (releaseWhenIdle) shutdown()
+            }
         }
     }
 
@@ -147,9 +164,16 @@ class StrideSpeech(private val context: Context) : MethodChannel.MethodCallHandl
     }
 
     fun shutdown() {
+        generation++
+        releaseWhenIdle = false
+        pendingUtterances = 0
         abandonFocus()
         tts?.shutdown()
         tts = null
         ready = false
+        // A prepare still waiting for the engine gets "no speech".
+        val waiting = pendingPrepare.toList()
+        pendingPrepare.clear()
+        for ((_, r) in waiting) r.success(null)
     }
 }

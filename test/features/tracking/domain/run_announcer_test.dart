@@ -19,7 +19,7 @@ void main() {
   });
 
   group('notification text', () {
-    test('time, distance and speed, in the locale number style', () {
+    test('running: distance and speed only (the system ticks the time), locale number style', () {
       String text(RunAnnouncer a, {SpeedDisplay mode = SpeedDisplay.speed, bool isKm = true}) => a.notification(
             durationSeconds: 1095,
             distanceMeters: 3050,
@@ -27,13 +27,13 @@ void main() {
             isKm: isKm,
             mode: mode,
           );
-      expect(text(announcer('en')), '18:15 · 3.05 km · 11.3 km/h');
-      expect(text(announcer('de')), '18:15 · 3,05 km · 11,3 km/h');
-      expect(text(announcer('en'), mode: SpeedDisplay.pace), '18:15 · 3.05 km · 5\'19" /km');
-      expect(text(announcer('en'), isKm: false), '18:15 · 1.90 mi · 7.0 mph');
+      expect(text(announcer('en')), '3.05 km · 11.3 km/h');
+      expect(text(announcer('de')), '3,05 km · 11,3 km/h');
+      expect(text(announcer('en'), mode: SpeedDisplay.pace), '3.05 km · 5\'19" /km');
+      expect(text(announcer('en'), isKm: false), '1.90 mi · 7.0 mph');
     });
 
-    test('paused freezes with a label and drops the speed', () {
+    test('paused freezes with a label and the time, and drops the speed', () {
       String paused(RunAnnouncer a, {bool auto = false}) => a.notification(
             durationSeconds: 1095,
             distanceMeters: 3050,

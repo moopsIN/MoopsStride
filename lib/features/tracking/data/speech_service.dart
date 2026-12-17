@@ -35,6 +35,14 @@ class SpeechService {
       await _channel.invokeMethod('stop');
     } catch (_) {}
   }
+
+  /// Frees the speech engine once anything queued has been said. Called
+  /// when a run ends; the next [prepare] starts it again.
+  Future<void> release() async {
+    try {
+      await _channel.invokeMethod('release');
+    } catch (_) {}
+  }
 }
 
 final speechServiceProvider = Provider<SpeechService>((ref) => SpeechService());

@@ -72,10 +72,16 @@ class NativeLocationService {
   }
 
   /// Shows [text] (live stats) in the tracking notification; null restores
-  /// the default wording. Best effort: a missed update is harmless.
-  Future<void> updateNotification(String? text) async {
+  /// the default wording. While [running], the system ticks the time on its
+  /// own from [elapsed], so [text] only needs to change now and then. Best
+  /// effort: a missed update is harmless.
+  Future<void> updateNotification(String? text, {Duration elapsed = Duration.zero, bool running = false}) async {
     try {
-      await _methodChannel.invokeMethod('updateNotification', text);
+      await _methodChannel.invokeMethod('updateNotification', {
+        'text': text,
+        'elapsedMs': elapsed.inMilliseconds,
+        'running': running,
+      });
     } catch (_) {}
   }
 

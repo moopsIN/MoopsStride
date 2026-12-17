@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' show Locale, PlatformDispatcher;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:stride/features/tracking/providers/native_location_service.dart';
@@ -151,6 +152,15 @@ class TrackingNotifier extends Notifier<TrackingState> {
   RunAnnouncer _text = RunAnnouncer.forLocale(const Locale('en'));
   RunAnnouncer? _speechText;
 
+  /// The notification's stats are refreshed at most this often, and only
+  /// while the app is in the background (in the app, the screen shows them).
+  /// The time ticks on its own (a system chronometer), so nothing is lost.
+  static const Duration notificationRefresh = Duration(seconds: 30);
+  String? _lastNotificationText;
+  DateTime? _lastNotificationAt;
+  bool _appVisible = false;
+  AppLifecycleListener? _lifecycle;
+
   /// False for a run restored from a checkpoint written before samples
   /// existed: a breakdown of only its tail would mislead, so it's saved
   /// without samples, like a run from before 1.2.
@@ -226,10 +236,22 @@ class TrackingNotifier extends Notifier<TrackingState> {
 
   @override
   TrackingState build() {
+    _appVisible = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    _lifecycle = AppLifecycleListener(onStateChange: _onAppLifecycle);
+    // Read now: ref can't be used once disposal has begun.
+    final speech = ref.read(speechServiceProvider);
+    final location = ref.read(locationServiceProvider);
     ref.onDispose(() {
+      // Nothing outlives the notifier: timers, streams, the lifecycle hook,
+      // the speech engine, and the foreground service if a run was going.
+      final wasInRun = _inRun;
+      _lifecycle?.dispose();
+      _lifecycle = null;
       _stepSubscription?.cancel();
       _stepSubscription = null;
       _stopSensors();
+      speech.release();
+      if (wasInRun) location.stopService();
     });
     _initCurrentLocation();
     _initStepCounter();
@@ -443,20 +465,45 @@ class TrackingNotifier extends Notifier<TrackingState> {
     ref.read(speechServiceProvider).speak(phrase(text));
   }
 
-  /// Live stats in the tracking notification: every 5 s while running,
-  /// frozen with "Paused" while paused.
-  void _updateNotification() {
+  void _onAppLifecycle(AppLifecycleState lifecycle) {
+    final visible = lifecycle == AppLifecycleState.resumed;
+    if (visible == _appVisible) return;
+    _appVisible = visible;
+    // Leaving the app: bring the notification up to date once.
+    if (!visible) _updateNotification(force: true);
+  }
+
+  @visibleForTesting
+  void debugSetAppVisible(bool visible) =>
+      _onAppLifecycle(visible ? AppLifecycleState.resumed : AppLifecycleState.paused);
+
+  /// Live stats in the tracking notification, kept cheap. Routine updates
+  /// (from the 5 s sample tick) go out only while the app is in the
+  /// background, at most every [notificationRefresh], and only if the text
+  /// changed. [force] is for state changes (start, pause, resume, leaving
+  /// the app), which always go out so the chronometer starts and stops on time.
+  void _updateNotification({bool force = false}) {
     if (!_inRun) return;
+    final now = clock.now();
+    if (!force) {
+      if (_appVisible) return;
+      final last = _lastNotificationAt;
+      if (last != null && now.difference(last) < notificationRefresh) return;
+    }
     final paused = state.status == TrackingStatus.paused;
-    ref.read(locationServiceProvider).updateNotification(_text.notification(
-          durationSeconds: _currentElapsed().inSeconds,
-          distanceMeters: _route.distanceMeters,
-          speedKmH: state.speedKmH,
-          isKm: ref.read(isKmProvider),
-          mode: ref.read(speedDisplayProvider),
-          paused: paused && !state.autoPaused,
-          autoPaused: paused && state.autoPaused,
-        ));
+    final text = _text.notification(
+      durationSeconds: _currentElapsed().inSeconds,
+      distanceMeters: _route.distanceMeters,
+      speedKmH: state.speedKmH,
+      isKm: ref.read(isKmProvider),
+      mode: ref.read(speedDisplayProvider),
+      paused: paused && !state.autoPaused,
+      autoPaused: paused && state.autoPaused,
+    );
+    if (!force && text == _lastNotificationText) return;
+    _lastNotificationText = text;
+    _lastNotificationAt = now;
+    ref.read(locationServiceProvider).updateNotification(text, elapsed: _currentElapsed(), running: !paused);
   }
 
   // ---------------------------------------------------------- auto-pause
@@ -477,7 +524,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
     state = state.copyWith(status: TrackingStatus.active, autoPaused: false);
     _autoPause.watchForStop(armed: true);
     _say((t) => t.resumed);
-    _updateNotification();
+    _updateNotification(force: true);
   }
 
   Future<bool> startTracking() async {
@@ -511,7 +558,9 @@ class TrackingNotifier extends Notifier<TrackingState> {
       );
       _recordSample();
       _saveCheckpoint();
-      _updateNotification();
+      _lastNotificationText = null;
+      _lastNotificationAt = null;
+      _updateNotification(force: true);
       return true;
     } catch (e, st) {
       debugPrint("startTracking error: $e\n$st");
@@ -524,7 +573,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
   void pauseTracking() {
     if (state.status == TrackingStatus.paused && state.autoPaused) {
       state = state.copyWith(autoPaused: false);
-      _updateNotification();
+      _updateNotification(force: true);
       return;
     }
     _pause(auto: false);
@@ -544,7 +593,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
       autoPaused: auto,
     );
     _saveCheckpoint();
-    _updateNotification();
+    _updateNotification(force: true);
   }
 
   void clearNotice() {
@@ -573,7 +622,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
     _lastResumedAt = clock.now();
     _autoPause.watchForStop(armed: wasAuto);
     state = state.copyWith(status: TrackingStatus.active, autoPaused: false);
-    _updateNotification();
+    _updateNotification(force: true);
     return true;
   }
 
@@ -633,6 +682,10 @@ class TrackingNotifier extends Notifier<TrackingState> {
             mode: ref.read(speedDisplayProvider),
           ));
     }
+    // The voice isn't needed until the next run: free it once the finish
+    // summary has been said.
+    _speechText = null;
+    ref.read(speechServiceProvider).release();
     return run;
   }
 
@@ -644,6 +697,8 @@ class TrackingNotifier extends Notifier<TrackingState> {
 
   void reset() {
     _stopSensors();
+    _speechText = null;
+    ref.read(speechServiceProvider).release();
     _route = RouteRecorder();
     _speed.reset();
     _runSteps = 0;

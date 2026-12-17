@@ -31,8 +31,10 @@ class RunAnnouncer {
 
   // ---------------------------------------------------------- notification
 
-  /// "18:15 · 3.05 km · 11.3 km/h", or with pace "18:15 · 3.05 km · 5'18" /km".
-  /// Paused: "Paused · 18:15 · 3.05 km" (speed is meaningless then).
+  /// Running: "3.05 km · 11.3 km/h" (or pace "3.05 km · 5'18" /km"); the
+  /// notification's own chronometer shows the time, ticking for free.
+  /// Paused: "Paused · 18:15 · 3.05 km", the time frozen in the text (speed
+  /// is meaningless then).
   String notification({
     required int durationSeconds,
     required double distanceMeters,
@@ -48,7 +50,7 @@ class RunAnnouncer {
       return '${autoPaused ? l10n.notificationAutoPaused : l10n.notificationPaused} · $time · $distance';
     }
     final speed = formatSpeedOrPace(speedKmH, isKm: isKm, mode: mode, decimalSeparator: decimalSeparator);
-    return '$time · $distance · $speed ${speedUnit(mode, isKm: isKm)}';
+    return '$distance · $speed ${speedUnit(mode, isKm: isKm)}';
   }
 
   // ---------------------------------------------------------------- speech
