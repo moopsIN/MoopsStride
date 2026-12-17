@@ -15,7 +15,6 @@ import 'package:stride/features/profile/providers/profile_provider.dart';
 import 'package:stride/features/sync/providers/sync_engine.dart';
 import 'package:stride/features/tracking/data/run_checkpoint.dart';
 import 'package:stride/features/tracking/models/activity_model.dart';
-import 'package:stride/features/tracking/models/run_samples.dart';
 import 'package:stride/features/tracking/models/split.dart';
 import 'package:stride/features/tracking/providers/native_location_service.dart';
 import 'package:stride/features/tracking/providers/tracking_provider.dart';

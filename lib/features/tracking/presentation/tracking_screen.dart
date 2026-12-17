@@ -8,6 +8,7 @@ import 'package:stride/features/rewards/presentation/badges_screen.dart';
 import 'package:stride/features/rewards/providers/rewards_provider.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:stride/features/progress/data/best_efforts_store.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:stride/features/tracking/providers/tracking_provider.dart';
@@ -80,6 +81,7 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
           saved = true;
         },
         store: ref.read(rewardsSeenStoreProvider),
+        bestEfforts: ref.read(bestEffortsStoreProvider),
       );
     } catch (e) {
       debugPrint('Rewards step failed: $e');

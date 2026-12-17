@@ -190,6 +190,28 @@ CREATE TABLE user_profile (
     return rows.isEmpty ? null : rows.first;
   }
 
+  /// Ids of runs that have samples and are at least [minDistanceMeters]
+  /// long: the ones whose best efforts count towards records.
+  Future<Set<String>> getSampledRunIds({double minDistanceMeters = 0}) async {
+    final db = await instance.database;
+    final rows = await db.query('activities',
+        columns: ['id'],
+        where: 'deleted = 0 AND samples IS NOT NULL AND distance_meters >= ?',
+        whereArgs: [minDistanceMeters]);
+    return {for (final r in rows) r['id'] as String};
+  }
+
+  /// id → samples JSON for [ids] (missing or deleted runs are left out).
+  Future<Map<String, String>> getSamples(List<String> ids) async {
+    if (ids.isEmpty) return {};
+    final db = await instance.database;
+    final rows = await db.query('activities',
+        columns: ['id', 'samples'],
+        where: 'deleted = 0 AND samples IS NOT NULL AND id IN (${List.filled(ids.length, '?').join(',')})',
+        whereArgs: ids);
+    return {for (final r in rows) r['id'] as String: r['samples'] as String};
+  }
+
   Future<List<Map<String, dynamic>>> getUnsyncedActivities() async {
     final db = await instance.database;
     return await db.query('activities', where: 'synced = ?', whereArgs: [0]);

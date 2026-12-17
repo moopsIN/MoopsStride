@@ -391,8 +391,6 @@
   },
   "progressRuns": "RUNS",
   "progressStreak": "STREAK",
-  "progressLongestRun": "LONGEST RUN",
-  "progressFastest5k": "FASTEST 5K",
   "progressRecentRuns": "RECENT RUNS ({unit})",
   "@progressRecentRuns": {
     "description": "Chart heading; unit is KM or MI.",
@@ -571,6 +569,185 @@
       },
       "next": {
         "type": "int"
+      }
+    }
+  },
+  "summaryCadence": "CADENCE",
+  "summaryCadenceUnit": "spm",
+  "@summaryCadenceUnit": {
+    "description": "Unit after the cadence value: steps per minute."
+  },
+  "summaryCadenceApprox": "about {value}",
+  "@summaryCadenceApprox": {
+    "description": "Cadence when the step counter reported too rarely to be exact.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "summaryElevation": "ELEVATION GAIN",
+  "breakdownTitle": "BREAKDOWN",
+  "breakdownSpeedPerSplit": "SPEED PER {unit}",
+  "@breakdownSpeedPerSplit": {
+    "description": "Chart heading; unit is KM or MI.",
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "breakdownPacePerSplit": "PACE PER {unit}",
+  "@breakdownPacePerSplit": {
+    "description": "Chart heading; unit is KM or MI.",
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "breakdownSpeedPerMinute": "SPEED PER MINUTE",
+  "breakdownPacePerMinute": "PACE PER MINUTE",
+  "breakdownShortWalk": "Short and sweet: an easy walk all the way.",
+  "@breakdownShortWalk": {
+    "description": "Shown instead of a chart for runs under 5 minutes or 500 m whose average speed was a walk."
+  },
+  "breakdownShortJog": "Short and sweet: a steady jog all the way.",
+  "breakdownShortRun": "Short and sweet: a solid run all the way.",
+  "breakdownShortFast": "Short and sweet: fast all the way.",
+  "breakdownFastestSplit": "FASTEST {unit}",
+  "@breakdownFastestSplit": {
+    "description": "Highlight label; unit is KM or MI.",
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "breakdownSlowestSplit": "SLOWEST {unit}",
+  "@breakdownSlowestSplit": {
+    "description": "Highlight label; unit is KM or MI.",
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "breakdownFastestMinute": "FASTEST MINUTE",
+  "breakdownSlowestMinute": "SLOWEST MINUTE",
+  "breakdownSplitNumber": "{unit} {number}",
+  "@breakdownSplitNumber": {
+    "description": "Which km or mile, e.g. 'km 3'; unit is km or mi.",
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      },
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "breakdownMinuteNumber": "min {number}",
+  "@breakdownMinuteNumber": {
+    "description": "Which minute of the run, e.g. 'min 4'.",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "breakdownEvenness": "PACING",
+  "breakdownEvennessSteady": "Steady",
+  "breakdownEvennessFairlySteady": "Fairly steady",
+  "breakdownEvennessVaried": "Varied",
+  "breakdownZones": "EFFORT ZONES",
+  "zoneWalk": "Walk",
+  "zoneJog": "Jog",
+  "zoneRun": "Run",
+  "zoneFast": "Fast",
+  "breakdownZoneDetail": "{time} · {percent}% · {kcal} kcal",
+  "@breakdownZoneDetail": {
+    "description": "One zone row: time spent, share of the run's time, estimated calories.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      },
+      "percent": {
+        "type": "String"
+      },
+      "kcal": {
+        "type": "String"
+      }
+    }
+  },
+  "breakdownSeconds": "{seconds} s",
+  "@breakdownSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "breakdownMinutes": "{minutes} min",
+  "@breakdownMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "breakdownHoursMinutes": "{hours} h {minutes} min",
+  "@breakdownHoursMinutes": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "breakdownCaloriesEstimated": "Calories are estimated from your speed and profile.",
+  "progressRecords": "RECORDS",
+  "recordFastest1k": "Fastest 1K",
+  "recordFastest5k": "Fastest 5K",
+  "recordFastest10k": "Fastest 10K",
+  "recordFastestHalf": "Fastest half marathon",
+  "recordLongestRun": "Longest run",
+  "recordLongestStreak": "Longest streak",
+  "recordBiggestWeek": "Most in a week",
+  "recordStreakDays": "{days, plural, =1{1 day} other{{days} days}}",
+  "@recordStreakDays": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "recordWeekOf": "week of {date}",
+  "@recordWeekOf": {
+    "description": "When the most-in-a-week record was set; date is the Monday.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "recordNotYet": "not yet",
+  "celebrationNewRecord": "NEW RECORD",
+  "celebrationRecordFastest1k": "new 1K record!",
+  "celebrationRecordFastest5k": "new 5K record!",
+  "celebrationRecordFastest10k": "new 10K record!",
+  "celebrationRecordFastestHalf": "new half marathon record!",
+  "celebrationRecordLongestRun": "your longest run yet!",
+  "celebrationRecordSubtitle": "{value}, beating your old best of {previous}.",
+  "@celebrationRecordSubtitle": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      },
+      "previous": {
+        "type": "String"
       }
     }
   }

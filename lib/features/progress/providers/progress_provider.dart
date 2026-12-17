@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:stride/core/database/local_db.dart';
+import 'package:stride/features/progress/data/best_efforts_store.dart';
+import 'package:stride/features/progress/domain/records.dart';
 import 'package:stride/features/sync/providers/sync_engine.dart';
 import 'package:stride/features/auth/providers/auth_provider.dart';
 import 'package:stride/features/rewards/domain/streaks.dart';
@@ -9,8 +12,7 @@ class ProgressState {
   final List<ActivityModel> activities;
   final bool isLoading;
   final int currentStreak;
-  final ActivityModel? longestRun;
-  final ActivityModel? fastest5k;
+  final Records records;
   final double weekDistanceMeters;
   final int weekRuns;
 
@@ -18,8 +20,7 @@ class ProgressState {
     this.activities = const [],
     this.isLoading = true,
     this.currentStreak = 0,
-    this.longestRun,
-    this.fastest5k,
+    this.records = Records.empty,
     this.weekDistanceMeters = 0,
     this.weekRuns = 0,
   });
@@ -28,8 +29,7 @@ class ProgressState {
     List<ActivityModel>? activities,
     bool? isLoading,
     int? currentStreak,
-    ActivityModel? longestRun,
-    ActivityModel? fastest5k,
+    Records? records,
     double? weekDistanceMeters,
     int? weekRuns,
   }) {
@@ -37,8 +37,7 @@ class ProgressState {
       activities: activities ?? this.activities,
       isLoading: isLoading ?? this.isLoading,
       currentStreak: currentStreak ?? this.currentStreak,
-      longestRun: longestRun ?? this.longestRun,
-      fastest5k: fastest5k ?? this.fastest5k,
+      records: records ?? this.records,
       weekDistanceMeters: weekDistanceMeters ?? this.weekDistanceMeters,
       weekRuns: weekRuns ?? this.weekRuns,
     );
@@ -62,20 +61,16 @@ class ProgressNotifier extends Notifier<ProgressState> {
     // Calculate Streak
     final streak = currentStreak(activities.map((a) => a.startTime), DateTime.now());
     
-    // Calculate PRs
-    ActivityModel? longest;
-    ActivityModel? fastest5k;
-    
-    for (final a in activities) {
-      if (longest == null || a.distanceMeters > longest.distanceMeters) {
-        longest = a;
-      }
-      if (a.distanceMeters >= 5000) {
-        if (fastest5k == null || a.avgPace < fastest5k.avgPace) {
-          fastest5k = a;
-        }
-      }
+    // Records: a failure reading samples only costs the best stretches
+    // inside runs; whole-run records still show.
+    var efforts = const <String, BestEfforts>{};
+    try {
+      efforts = await ref.read(bestEffortsStoreProvider).load();
+    } catch (e) {
+      debugPrint('Could not load best efforts: $e');
     }
+    if (!ref.mounted) return;
+    final records = Records.compute(activities, efforts);
 
     // Week runs Monday to Sunday, local time.
     final now = DateTime.now();
@@ -88,8 +83,7 @@ class ProgressNotifier extends Notifier<ProgressState> {
       weekRuns: thisWeek.length,
       isLoading: false,
       currentStreak: streak,
-      longestRun: longest,
-      fastest5k: fastest5k,
+      records: records,
     );
   }
   

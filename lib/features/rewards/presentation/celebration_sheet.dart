@@ -4,6 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:stride/core/widgets/moop.dart';
 import 'package:stride/core/widgets/primary_button.dart';
+import 'package:stride/core/providers/preferences_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:stride/features/progress/domain/records.dart';
+import 'package:stride/features/progress/presentation/record_labels.dart';
 import 'package:stride/features/rewards/domain/badges.dart';
 import 'package:stride/features/rewards/presentation/badge_labels.dart';
 import 'package:stride/features/rewards/domain/rewards_engine.dart';
@@ -13,7 +17,7 @@ import 'package:stride/l10n/l10n.dart';
 import 'package:stride/theme/app_theme.dart';
 
 /// Shows every unlock from one run in a single sheet, one at a time: the
-/// level-up first, then badges in catalogue order.
+/// level-up first, then badges in catalogue order, then beaten records.
 Future<void> showCelebration(BuildContext context, Unlocks unlocks) {
   if (unlocks.isEmpty) return Future.value();
   HapticFeedback.heavyImpact();
@@ -24,15 +28,15 @@ Future<void> showCelebration(BuildContext context, Unlocks unlocks) {
   );
 }
 
-class CelebrationSheet extends StatefulWidget {
+class CelebrationSheet extends ConsumerStatefulWidget {
   final Unlocks unlocks;
   const CelebrationSheet({super.key, required this.unlocks});
 
   @override
-  State<CelebrationSheet> createState() => _CelebrationSheetState();
+  ConsumerState<CelebrationSheet> createState() => _CelebrationSheetState();
 }
 
-class _CelebrationSheetState extends State<CelebrationSheet> with SingleTickerProviderStateMixin {
+class _CelebrationSheetState extends ConsumerState<CelebrationSheet> with SingleTickerProviderStateMixin {
   late final AnimationController _confetti =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
   int _index = 0;
@@ -53,7 +57,19 @@ class _CelebrationSheetState extends State<CelebrationSheet> with SingleTickerPr
 
   bool get _isLevelStep => widget.unlocks.newLevel != null && _index == 0;
 
-  BadgeId get _badge => widget.unlocks.badges[_index - (widget.unlocks.newLevel != null ? 1 : 0)];
+  int get _levelSteps => widget.unlocks.newLevel != null ? 1 : 0;
+
+  /// Null when the current step is the level-up or a record.
+  BadgeId? get _badge {
+    final i = _index - _levelSteps;
+    return i >= 0 && i < widget.unlocks.badges.length ? widget.unlocks.badges[i] : null;
+  }
+
+  /// Null unless the current step is a record.
+  RecordEntry? get _record {
+    final i = _index - _levelSteps - widget.unlocks.badges.length;
+    return i >= 0 && i < widget.unlocks.records.length ? widget.unlocks.records[i] : null;
+  }
 
   void _next() {
     if (_index + 1 >= widget.unlocks.count) {
@@ -73,17 +89,39 @@ class _CelebrationSheetState extends State<CelebrationSheet> with SingleTickerPr
     final level = widget.unlocks.newLevel;
     final l10n = context.l10n;
 
+    final String kicker;
     final String title;
     final String subtitle;
     final Widget art;
+    final badge = _badge;
+    final record = _record;
     if (_isLevelStep) {
+      kicker = l10n.celebrationLevelUp;
       title = l10n.celebrationLevelTitle(level!);
       subtitle = l10n.celebrationLevelSubtitle;
       art = Moop(size: 130, mood: MoopMood.excited, growth: Levels.growthFor(level));
+    } else if (badge != null) {
+      kicker = l10n.celebrationNewBadge;
+      title = badgeHeadline(badge, l10n);
+      subtitle = badgeDescription(l10n, badge);
+      art = SizedBox(width: 130, child: BadgeTile(id: badge, earned: true));
     } else {
-      title = badgeHeadline(_badge, l10n);
-      subtitle = badgeDescription(l10n, _badge);
-      art = SizedBox(width: 130, child: BadgeTile(id: _badge, earned: true));
+      final r = record!;
+      final isKm = ref.watch(isKmProvider);
+      kicker = l10n.celebrationNewRecord;
+      title = switch (r.id) {
+        RecordId.fastest1k => l10n.celebrationRecordFastest1k,
+        RecordId.fastest5k => l10n.celebrationRecordFastest5k,
+        RecordId.fastest10k => l10n.celebrationRecordFastest10k,
+        RecordId.fastestHalf => l10n.celebrationRecordFastestHalf,
+        _ => l10n.celebrationRecordLongestRun,
+      };
+      final previous = r.previous;
+      subtitle = previous == null
+          ? recordValue(context, r, isKm: isKm)
+          : l10n.celebrationRecordSubtitle(
+              recordValue(context, r, isKm: isKm), recordValue(context, previous, isKm: isKm));
+      art = const Moop(size: 130, mood: MoopMood.excited);
     }
 
     return SafeArea(
@@ -112,7 +150,7 @@ class _CelebrationSheetState extends State<CelebrationSheet> with SingleTickerPr
               children: [
                 Center(
                   child: Text(
-                    _isLevelStep ? l10n.celebrationLevelUp : l10n.celebrationNewBadge,
+                    kicker,
                     style: text.labelMedium?.copyWith(letterSpacing: 2),
                   ),
                 ),

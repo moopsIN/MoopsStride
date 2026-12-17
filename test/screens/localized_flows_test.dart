@@ -1,6 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'dart:math' as math;
+
 import 'package:latlong2/latlong.dart';
+import 'package:stride/core/database/local_db.dart';
+import 'package:stride/core/utils/formatters.dart';
+import 'package:stride/features/progress/presentation/progress_screen.dart';
+import 'package:stride/features/tracking/presentation/run_breakdown_view.dart';
+import 'package:stride/features/tracking/presentation/run_summary_screen.dart';
 import 'package:stride/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:stride/features/rewards/presentation/badges_screen.dart';
 import 'package:stride/features/tracking/presentation/tracking_screen.dart';
@@ -8,9 +15,25 @@ import 'package:stride/features/tracking/providers/tracking_provider.dart';
 import 'package:stride/l10n/l10n.dart';
 
 import '../helpers/harness.dart';
+import '../helpers/synthetic_runs.dart';
+
+/// One run per length band of the breakdown.
+final breakdownRuns = {
+  // Under 5 minutes: the one-line verdict.
+  '0.8 km': syntheticRun([leg(290, 10)], id: 'short'),
+  // Per-minute bars, walk and fast zones.
+  '2.5 km': syntheticRun([leg(300, 5), leg(600, 12)], id: 'mid'),
+  // Per-km bars with the speed line, four zones, a pause and some hills.
+  '10 km': syntheticRun(
+    [leg(1200, 9), leg(600, 12.5), leg(1700, 10), leg(300, 6)],
+    id: 'long',
+    pausesAt: [1800],
+    altitude: (t) => 520 + 25 * math.sin(t / 600),
+  ),
+};
 
 /// Deeper checks per language than screens_test: every onboarding step,
-/// the badges screen, and a narrow phone for the busiest screen.
+/// the badges screen, and a narrow phone for the busiest screens.
 void main() {
   setUpAll(setUpScreenTests);
 
@@ -36,6 +59,50 @@ void main() {
     testWidgets('badges screen ($tag)', (tester) async {
       await pumpScreen(tester, const BadgesScreen(), locale: locale, size: const Size(360, 740));
       await settleFrames(tester);
+      expect(tester.takeException(), isNull);
+      await disposeScreen(tester);
+    });
+
+    for (final MapEntry(key: name, value: run) in breakdownRuns.entries) {
+      for (final speedMode in SpeedDisplay.values) {
+        testWidgets('summary breakdown, $name, ${speedMode.name}, 320 px ($tag)', (tester) async {
+          await pumpScreen(
+            tester,
+            RunSummaryScreen(activity: run),
+            locale: locale,
+            size: const Size(320, 640),
+            prefs: {'speedDisplay': speedMode.name},
+          );
+          await settleFrames(tester);
+          expect(find.byType(RunBreakdownView), findsOneWidget);
+          await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -1500));
+          await settleFrames(tester, frames: 5);
+          await screenshot(tester, 'breakdown_${run.id}_${speedMode.name}_$tag');
+          expect(tester.takeException(), isNull);
+          await disposeScreen(tester);
+        });
+      }
+    }
+
+    testWidgets('progress with every record, 320 px ($tag)', (tester) async {
+      await tester.runAsync(() async {
+        final db = LocalDatabase.instance;
+        await (await db.database).delete('activities');
+        for (final (i, day) in [1, 2, 3, 4, 8].indexed) {
+          await db.insertActivity(syntheticRun(
+            [leg(2700 + i * 600, 9 + i * 0.4)],
+            id: 'r$i',
+            start: DateTime(2026, 12, day, 7),
+          ).toMap());
+        }
+        await db.insertActivity(oldRun(id: 'half', start: DateTime(2026, 11, 2, 7), meters: 21300, seconds: 7480).toMap());
+      });
+      await pumpScreen(tester, const ProgressScreen(), locale: locale, size: const Size(320, 640));
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
+      await settleFrames(tester);
+      await tester.drag(find.byType(ListView).first, const Offset(0, -600));
+      await settleFrames(tester, frames: 5);
+      await screenshot(tester, 'progress_records_$tag');
       expect(tester.takeException(), isNull);
       await disposeScreen(tester);
     });

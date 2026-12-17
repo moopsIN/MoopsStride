@@ -11,6 +11,8 @@ import 'package:stride/core/providers/preferences_provider.dart';
 import 'package:stride/core/utils/formatters.dart';
 import 'package:stride/core/widgets/empty_state.dart';
 import 'package:stride/core/widgets/screen_header.dart';
+import 'package:stride/features/progress/domain/records.dart';
+import 'package:stride/features/progress/presentation/record_labels.dart';
 import 'package:stride/features/progress/providers/progress_provider.dart';
 import 'package:stride/features/tracking/models/activity_model.dart';
 import 'package:stride/features/tracking/presentation/run_summary_screen.dart';
@@ -69,13 +71,6 @@ class _Body extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final l10n = context.l10n;
     final total = state.activities.fold<double>(0, (s, a) => s + a.distanceMeters) / _unit;
-    final longest = state.longestRun;
-    final fastest = state.fastest5k;
-
-    Widget pair(Widget a, Widget b) => Row(
-          children: [Expanded(child: a), const SizedBox(width: 6), Expanded(child: b)],
-        );
-
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 16, 24),
       children: [
@@ -95,23 +90,10 @@ class _Body extends StatelessWidget {
             Expanded(child: _Metric(color: c.blush, value: '${state.currentStreak}', label: l10n.progressStreak)),
           ],
         ),
-        const SizedBox(height: 6),
-        pair(
-          _Metric(
-            color: c.sage,
-            icon: Icons.emoji_events_rounded,
-            value: longest == null ? '--' : '${context.fixed(longest.distanceMeters / _unit, 2)} $_unitLabel',
-            label: l10n.progressLongestRun,
-          ),
-          _Metric(
-            color: c.surface,
-            icon: Icons.bolt_rounded,
-            value: fastest == null
-                ? '--'
-                : '${formatSpeedOrPace(fastest.avgSpeedKmH, isKm: isKm, mode: speedMode, decimalSeparator: context.decimalSeparator)} ${speedUnit(speedMode, isKm: isKm)}',
-            label: l10n.progressFastest5k,
-          ),
-        ),
+        const SizedBox(height: 22),
+        Text(l10n.progressRecords, style: text.labelSmall),
+        const SizedBox(height: 8),
+        _RecordsCard(records: state.records, isKm: isKm),
         const SizedBox(height: 22),
         Text(l10n.progressRecentRuns(_unitLabel.toUpperCase()), style: text.labelSmall),
         const SizedBox(height: 8),
@@ -132,11 +114,10 @@ class _Body extends StatelessWidget {
 
 class _Metric extends StatelessWidget {
   final Color color;
-  final IconData? icon;
   final String value;
   final String label;
 
-  const _Metric({required this.color, required this.value, required this.label, this.icon});
+  const _Metric({required this.color, required this.value, required this.label});
 
   @override
   Widget build(BuildContext context) {
@@ -149,10 +130,6 @@ class _Metric extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (icon != null) ...[
-            Icon(icon, size: 18, color: fg),
-            const SizedBox(height: 6),
-          ],
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
@@ -160,6 +137,86 @@ class _Metric extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(label, style: text.labelSmall?.copyWith(color: fg), maxLines: 1, overflow: TextOverflow.ellipsis),
+        ],
+      ),
+    );
+  }
+}
+
+/// Every personal record with the date it was set; unset ones say so.
+class _RecordsCard extends StatelessWidget {
+  final Records records;
+  final bool isKm;
+
+  const _RecordsCard({required this.records, required this.isKm});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.stride;
+    return BrutalCard(
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+      child: Column(
+        children: [
+          for (final (i, id) in RecordId.values.indexed) ...[
+            if (i > 0) Divider(height: 1, thickness: 1.5, color: c.outline.withValues(alpha: 0.15)),
+            _RecordRow(id: id, entry: records[id], isKm: isKm),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _RecordRow extends StatelessWidget {
+  final RecordId id;
+  final RecordEntry? entry;
+  final bool isKm;
+
+  const _RecordRow({required this.id, required this.entry, required this.isKm});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.stride;
+    final text = Theme.of(context).textTheme;
+    final l10n = context.l10n;
+    final e = entry;
+    final (icon, color) = switch (id) {
+      RecordId.longestRun => (Icons.emoji_events_rounded, c.sage),
+      RecordId.longestStreak => (Icons.local_fire_department_rounded, c.blush),
+      RecordId.biggestWeek => (Icons.calendar_month_rounded, c.sky),
+      _ => (Icons.bolt_rounded, c.butter),
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: Brutal.box(c, color: color, radius: 10, shadow: 0),
+            child: Icon(icon, size: 18, color: c.onPastel),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(recordLabel(l10n, id), style: text.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+                if (e != null)
+                  Text(
+                    id == RecordId.biggestWeek ? l10n.recordWeekOf(context.mediumDate(e.date)) : context.mediumDate(e.date),
+                    style: text.bodySmall?.copyWith(color: c.inkMuted),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            e == null ? l10n.recordNotYet : recordValue(context, e, isKm: isKm),
+            style: e == null ? text.bodyMedium?.copyWith(color: c.inkMuted) : text.headlineSmall,
+          ),
         ],
       ),
     );

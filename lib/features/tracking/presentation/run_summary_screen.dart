@@ -18,7 +18,9 @@ import 'package:stride/core/providers/preferences_provider.dart';
 import 'package:stride/core/utils/formatters.dart';
 import 'package:stride/core/widgets/moop.dart';
 import 'package:stride/features/progress/providers/progress_provider.dart';
+import 'package:stride/features/tracking/domain/run_breakdown.dart';
 import 'package:stride/features/tracking/models/activity_model.dart';
+import 'package:stride/features/tracking/presentation/run_breakdown_view.dart';
 import 'package:stride/l10n/l10n.dart';
 import 'package:stride/theme/app_theme.dart';
 import 'package:stride/theme/brutal_card.dart';
@@ -66,31 +68,39 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
               Expanded(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
-                  child: RepaintBoundary(
-                    key: _shareKey,
-                    child: Container(
-                      // Solid ground so the shared image isn't transparent.
-                      color: c.background,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _buildMapCard(context),
-                          const SizedBox(height: 18),
-                          _buildHeadline(context)
-                              .animate()
-                              .fadeIn(duration: 350.ms)
-                              .slideY(begin: 0.15, curve: Curves.easeOut),
-                          const SizedBox(height: 16),
-                          _buildStatsGrid(context),
-                          if (_isCapturing) ...[
-                            const SizedBox(height: 14),
-                            Text(context.l10n.summaryShareFooter,
-                                textAlign: TextAlign.center,
-                                style: Theme.of(context).textTheme.labelSmall),
-                          ],
-                        ],
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      RepaintBoundary(
+                        key: _shareKey,
+                        child: Container(
+                          // Solid ground so the shared image isn't transparent.
+                          color: c.background,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _buildMapCard(context),
+                              const SizedBox(height: 18),
+                              _buildHeadline(context)
+                                  .animate()
+                                  .fadeIn(duration: 350.ms)
+                                  .slideY(begin: 0.15, curve: Curves.easeOut),
+                              const SizedBox(height: 16),
+                              _buildStatsGrid(context),
+                              if (_isCapturing) ...[
+                                const SizedBox(height: 14),
+                                Text(context.l10n.summaryShareFooter,
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context).textTheme.labelSmall),
+                              ],
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
+                      // Outside the share image, which stays a compact card.
+                      const SizedBox(height: 22),
+                      RunBreakdownView(activity: activity),
+                    ],
                   ),
                 ),
               ),
@@ -251,6 +261,29 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
     Widget row(Widget a, Widget b) => Row(
           children: [Expanded(child: a), const SizedBox(width: 6), Expanded(child: b)],
         );
+    // Cadence and elevation only when the run has them.
+    final cadence = Cadence.of(activity);
+    final gain = activity.elevationGainMeters;
+    final extras = <Widget>[
+      if (cadence != null)
+        _StatTile(
+          color: c.surface,
+          icon: Icons.graphic_eq_rounded,
+          label: l10n.summaryCadence,
+          unit: l10n.summaryCadenceUnit,
+          value: cadence.approximate
+              ? l10n.summaryCadenceApprox('${cadence.stepsPerMinute}')
+              : '${cadence.stepsPerMinute}',
+        ),
+      if (gain != null)
+        _StatTile(
+          color: c.surface,
+          icon: Icons.terrain_rounded,
+          label: l10n.summaryElevation,
+          unit: isKm ? 'm' : 'ft',
+          value: (isKm ? gain : gain * 3.28084).toStringAsFixed(0),
+        ),
+    ];
     return Column(
       children: [
         row(
@@ -274,6 +307,10 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
           ),
           _StatTile(color: c.sage, icon: Icons.directions_walk_rounded, label: l10n.summarySteps, value: '${activity.steps}'),
         ),
+        if (extras.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          extras.length == 2 ? row(extras[0], extras[1]) : extras.single,
+        ],
       ].animate(interval: 60.ms).fadeIn(duration: 300.ms).slideY(begin: 0.2, curve: Curves.easeOut),
     );
   }
@@ -406,6 +443,8 @@ class _StatTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.stride;
     final text = Theme.of(context).textTheme;
+    // Pastels keep dark text in both themes; the plain surface follows it.
+    final fg = color == c.surface ? c.ink : c.onPastel;
     return BrutalCard(
       color: color,
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
@@ -414,10 +453,10 @@ class _StatTile extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(icon, size: 16, color: c.onPastel),
+              Icon(icon, size: 16, color: fg),
               const SizedBox(width: 6),
               Expanded(
-                child: Text(label, style: text.labelSmall?.copyWith(color: c.onPastel), overflow: TextOverflow.ellipsis),
+                child: Text(label, style: text.labelSmall?.copyWith(color: fg), overflow: TextOverflow.ellipsis),
               ),
             ],
           ),
@@ -429,9 +468,9 @@ class _StatTile extends StatelessWidget {
               TextSpan(children: [
                 TextSpan(text: value),
                 if (unit != null)
-                  TextSpan(text: ' $unit', style: text.titleMedium?.copyWith(color: c.onPastel)),
+                  TextSpan(text: ' $unit', style: text.titleMedium?.copyWith(color: fg)),
               ]),
-              style: text.displaySmall?.copyWith(color: c.onPastel),
+              style: text.displaySmall?.copyWith(color: fg),
             ),
           ),
         ],

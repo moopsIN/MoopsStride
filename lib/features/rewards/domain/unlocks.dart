@@ -1,20 +1,25 @@
 import 'dart:math' as math;
 
+import 'package:stride/features/progress/domain/records.dart';
 import 'package:stride/features/rewards/domain/badges.dart';
 import 'package:stride/features/rewards/domain/rewards_engine.dart';
 
-/// What to celebrate after a run is saved: a level-up (shown first) and any
-/// newly earned badges, in catalogue order.
+/// What to celebrate after a run is saved: a level-up (shown first), any
+/// newly earned badges in catalogue order, then personal records it beat.
 class Unlocks {
   final int? newLevel;
   final List<BadgeId> badges;
+  final List<RecordEntry> records;
 
-  const Unlocks({this.newLevel, this.badges = const []});
+  const Unlocks({this.newLevel, this.badges = const [], this.records = const []});
 
   static const none = Unlocks();
 
-  bool get isEmpty => newLevel == null && badges.isEmpty;
-  int get count => badges.length + (newLevel == null ? 0 : 1);
+  bool get isEmpty => newLevel == null && badges.isEmpty && records.isEmpty;
+  int get count => badges.length + records.length + (newLevel == null ? 0 : 1);
+
+  Unlocks withRecords(List<RecordEntry> records) =>
+      Unlocks(newLevel: newLevel, badges: badges, records: records);
 }
 
 /// Celebrations come only from the difference a saved run makes, never
