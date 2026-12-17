@@ -247,7 +247,6 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
     final c = context.stride;
     final isKm = ref.watch(isKmProvider);
     final speedMode = ref.watch(speedDisplayProvider);
-    final unit = speedUnit(speedMode, isKm: isKm).toUpperCase();
     final l10n = context.l10n;
     Widget row(Widget a, Widget b) => Row(
           children: [Expanded(child: a), const SizedBox(width: 6), Expanded(child: b)],
@@ -259,7 +258,8 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
           _StatTile(
             color: c.blush,
             icon: Icons.speed_rounded,
-            label: speedMode == SpeedDisplay.speed ? l10n.summaryAvgSpeed(unit) : l10n.summaryAvgPace(unit),
+            label: speedMode == SpeedDisplay.speed ? l10n.summaryAvgSpeed : l10n.summaryAvgPace,
+            unit: speedUnit(speedMode, isKm: isKm),
             value: formatSpeedOrPace(activity.avgSpeedKmH,
                 isKm: isKm, mode: speedMode, decimalSeparator: context.decimalSeparator),
           ),
@@ -397,8 +397,10 @@ class _StatTile extends StatelessWidget {
   final IconData icon;
   final String label;
   final String value;
+  /// Shown small after [value] (e.g. km/h), so the label stays short.
+  final String? unit;
 
-  const _StatTile({required this.color, required this.icon, required this.label, required this.value});
+  const _StatTile({required this.color, required this.icon, required this.label, required this.value, this.unit});
 
   @override
   Widget build(BuildContext context) {
@@ -423,7 +425,14 @@ class _StatTile extends StatelessWidget {
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(value, style: text.displaySmall?.copyWith(color: c.onPastel)),
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(text: value),
+                if (unit != null)
+                  TextSpan(text: ' $unit', style: text.titleMedium?.copyWith(color: c.onPastel)),
+              ]),
+              style: text.displaySmall?.copyWith(color: c.onPastel),
+            ),
           ),
         ],
       ),

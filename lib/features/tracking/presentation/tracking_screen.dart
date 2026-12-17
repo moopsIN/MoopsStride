@@ -394,7 +394,6 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
     final speedMode = ref.watch(speedDisplayProvider);
     final distance = state.distanceKm * (isKm ? 1 : 1 / kmPerMile);
     final l10n = context.l10n;
-    final unit = speedUnit(speedMode, isKm: isKm).toUpperCase();
     return SizedBox(
       height: 140,
       child: Row(
@@ -420,9 +419,9 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
                     color: c.blush,
                     value: formatSpeedOrPace(state.currentSpeed,
                         isKm: isKm, mode: speedMode, decimalSeparator: context.decimalSeparator),
-                    label: speedMode == SpeedDisplay.speed
-                        ? l10n.trackingSpeedLabel(unit)
-                        : l10n.trackingPaceLabel(unit),
+                    // Unit beside the number keeps the label short in every language.
+                    unit: speedUnit(speedMode, isKm: isKm),
+                    label: speedMode == SpeedDisplay.speed ? l10n.trackingSpeedLabel : l10n.trackingPaceLabel,
                     compact: true,
                   ),
                 ),
@@ -607,6 +606,8 @@ class _InfoBlock extends StatelessWidget {
   final Color color;
   final IconData? icon;
   final String value;
+  /// Shown small after [value], e.g. km/h.
+  final String? unit;
   final String label;
   final bool big;
   final bool compact;
@@ -616,6 +617,7 @@ class _InfoBlock extends StatelessWidget {
     required this.color,
     required this.value,
     required this.label,
+    this.unit,
     this.icon,
     this.big = false,
     this.compact = false,
@@ -643,8 +645,15 @@ class _InfoBlock extends StatelessWidget {
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(
-              value,
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(text: value),
+                if (unit != null)
+                  TextSpan(
+                    text: ' $unit',
+                    style: text.displayLarge?.copyWith(color: textOn(color), fontSize: valueSize * 0.5),
+                  ),
+              ]),
               style: text.displayLarge?.copyWith(
                 fontSize: valueSize,
                 color: textOn(color),
@@ -653,7 +662,8 @@ class _InfoBlock extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          Text(label, style: text.labelSmall?.copyWith(color: textOn(color)), maxLines: 1, overflow: TextOverflow.ellipsis),
+          // Home tiles have room for a second line; the small live-run tiles don't.
+          Text(label, style: text.labelSmall?.copyWith(color: textOn(color)), maxLines: compact ? 1 : 2, overflow: TextOverflow.ellipsis),
         ],
       ),
     );

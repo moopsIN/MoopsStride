@@ -348,24 +348,8 @@
   },
   "trackingKilometres": "KILOMETRES",
   "trackingMiles": "MILES",
-  "trackingSpeedLabel": "SPEED {unit}",
-  "@trackingSpeedLabel": {
-    "description": "Small live-run tile label; unit like KM/H",
-    "placeholders": {
-      "unit": {
-        "type": "String"
-      }
-    }
-  },
-  "trackingPaceLabel": "PACE {unit}",
-  "@trackingPaceLabel": {
-    "description": "Small live-run tile label; unit like /KM",
-    "placeholders": {
-      "unit": {
-        "type": "String"
-      }
-    }
-  },
+  "trackingSpeedLabel": "SPEED",
+  "trackingPaceLabel": "PACE",
   "trackingSteps": "STEPS",
   "trackingPause": "pause",
   "trackingResume": "resume",
@@ -433,24 +417,8 @@
     "description": "Activity type label above the distance."
   },
   "summaryTime": "TIME",
-  "summaryAvgSpeed": "AVG SPEED {unit}",
-  "@summaryAvgSpeed": {
-    "description": "Stat tile label; unit is e.g. KM/H or MPH.",
-    "placeholders": {
-      "unit": {
-        "type": "String"
-      }
-    }
-  },
-  "summaryAvgPace": "AVG PACE {unit}",
-  "@summaryAvgPace": {
-    "description": "Stat tile label for time per distance; unit is /KM or /MI.",
-    "placeholders": {
-      "unit": {
-        "type": "String"
-      }
-    }
-  },
+  "summaryAvgSpeed": "AVG SPEED",
+  "summaryAvgPace": "AVG PACE",
   "summaryCalories": "CALORIES",
   "summarySteps": "STEPS",
   "summaryDone": "done",
