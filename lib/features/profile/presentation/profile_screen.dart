@@ -7,6 +7,7 @@ import 'package:stride/features/rewards/providers/rewards_provider.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:stride/features/progress/presentation/weekly_goal_sheet.dart';
+import 'package:stride/features/gpx/presentation/gpx_import_flow.dart';
 import 'package:stride/theme/app_theme.dart';
 import 'package:stride/theme/brutal_card.dart';
 import 'package:stride/core/widgets/moop.dart';
@@ -357,6 +358,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             mode: themeMode,
                             onChanged: (m) => ref.read(themeModeProvider.notifier).setMode(m),
                           ),
+                          _LanguageRow(
+                            chosen: ref.watch(appLanguageProvider),
+                            onChanged: (l) => ref.read(appLanguageProvider.notifier).set(l),
+                          ),
                         ],
                         ),
                       ),
@@ -370,6 +375,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             goalValueText(context, goal, isKm: isKm), isKm ? 'km' : 'mi'),
                       },
                       onTap: () => showWeeklyGoalSheet(context),
+                    ),
+                    _ActionRow(
+                      icon: Icons.upload_file_rounded,
+                      label: l10n.gpxImportAction,
+                      onTap: () => pickAndImportGpx(context, ref),
                     ),
   
                     _Section(label: l10n.profileAccount),
@@ -562,6 +572,65 @@ class _ThemeRow extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Each language written in itself, so anyone can find their own.
+const _languageNames = {'en': 'English', 'es': 'Español', 'pt': 'Português (Brasil)', 'de': 'Deutsch'};
+
+/// The app's language: the phone's (default) or one of the app's languages.
+class _LanguageRow extends StatelessWidget {
+  final Locale? chosen;
+  final ValueChanged<Locale?> onChanged;
+
+  const _LanguageRow({required this.chosen, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final c = context.stride;
+    final inUse = _languageNames[Localizations.localeOf(context).languageCode] ?? 'English';
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+      leading: Icon(Icons.translate_rounded, color: c.ink),
+      title: Text(l10n.profileLanguageTitle),
+      subtitle: Text(chosen == null ? l10n.profileLanguageSystemCurrent(inUse) : _languageNames[chosen!.languageCode]!),
+      trailing: Icon(Icons.arrow_forward_rounded, color: c.ink, size: 20),
+      onTap: () => _pick(context),
+    );
+  }
+
+  Future<void> _pick(BuildContext context) async {
+    final l10n = context.l10n;
+    // Sentinel for "phone language", since null means "dismissed".
+    const phone = Locale('und');
+    final picked = await showModalBottomSheet<Locale>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: RadioGroup<Locale>(
+          groupValue: chosen ?? phone,
+          onChanged: (l) => Navigator.of(ctx).pop(l),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(l10n.profileLanguageTitle, style: Theme.of(ctx).textTheme.headlineSmall),
+                ),
+              ),
+              RadioListTile<Locale>(value: phone, title: Text(l10n.profileLanguageSystem)),
+              for (final entry in AppLanguageNotifier.choices.entries)
+                RadioListTile<Locale>(value: entry.value, title: Text(_languageNames[entry.key]!)),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null) return;
+    onChanged(picked == phone ? null : picked);
   }
 }
 

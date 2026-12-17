@@ -1055,5 +1055,52 @@
   "recapShareText": "My recap from Stride by Moops",
   "@recapShareText": {
     "description": "Text shared with the recap image. 'Stride by Moops' is the app name."
+  },
+  "gpxExport": "Export GPX",
+  "@gpxExport": {
+    "description": "Button on the run summary that shares the run as a GPX file."
+  },
+  "gpxExportFailed": "Couldn't export this run.",
+  "gpxShareText": "My run from Stride by Moops",
+  "@gpxShareText": {
+    "description": "Text shared with the GPX file. 'Stride by Moops' is the app name."
+  },
+  "gpxImportAction": "Import a run (GPX)",
+  "gpxImporting": "Importing…",
+  "gpxImported": "Run imported",
+  "gpxView": "VIEW",
+  "gpxErrorNotGpx": "That file isn't a GPX track.",
+  "gpxErrorNoTimes": "That GPX file has no times, so Stride can't work out your pace.",
+  "gpxErrorTooFew": "That GPX file has too few points to make a run.",
+  "gpxErrorTooLarge": "That file is too large (over 10 MB).",
+  "gpxErrorRead": "Couldn't open that file.",
+  "gpxDuplicateTitle": "Already have this run?",
+  "gpxDuplicateBody": "You already have a run starting {date}. Import this one as well?",
+  "@gpxDuplicateBody": {
+    "description": "date is a localized date and time.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "gpxImportAnyway": "Import anyway",
+  "notificationTitle": "Stride is tracking your activity",
+  "@notificationTitle": {
+    "description": "Title of the ongoing tracking notification (same as the Android resource)."
+  },
+  "profileLanguageTitle": "Language",
+  "profileLanguageSystem": "Phone language",
+  "@profileLanguageSystem": {
+    "description": "Language option: follow the phone's language."
+  },
+  "profileLanguageSystemCurrent": "Phone language ({language})",
+  "@profileLanguageSystemCurrent": {
+    "description": "Settings row value when following the phone; language is the language in use, written in itself (e.g. Deutsch).",
+    "placeholders": {
+      "language": {
+        "type": "String"
+      }
+    }
   }
 }

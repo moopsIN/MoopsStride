@@ -75,9 +75,17 @@ class NativeLocationService {
   /// the default wording. While [running], the system ticks the time on its
   /// own from [elapsed], so [text] only needs to change now and then. Best
   /// effort: a missed update is harmless.
-  Future<void> updateNotification(String? text, {Duration elapsed = Duration.zero, bool running = false}) async {
+  /// [title] follows the app's language, which may differ from the phone's
+  /// (Android's own strings would follow the phone).
+  Future<void> updateNotification(
+    String? text, {
+    String? title,
+    Duration elapsed = Duration.zero,
+    bool running = false,
+  }) async {
     try {
       await _methodChannel.invokeMethod('updateNotification', {
+        'title': title,
         'text': text,
         'elapsedMs': elapsed.inMilliseconds,
         'running': running,

@@ -19,6 +19,7 @@ import 'package:stride/features/tracking/models/run_samples.dart';
 import 'package:stride/features/tracking/data/run_checkpoint.dart';
 import 'package:stride/features/tracking/data/speech_service.dart';
 import 'package:stride/features/tracking/domain/auto_pause.dart';
+import 'package:stride/features/tracking/domain/calories.dart';
 import 'package:stride/features/tracking/domain/run_announcer.dart';
 import 'package:stride/core/providers/preferences_provider.dart';
 import 'package:stride/core/utils/formatters.dart';
@@ -207,26 +208,12 @@ class TrackingNotifier extends Notifier<TrackingState> {
     final rolling = _speed.add(elapsed, state.distanceMeters);
     final speedKmH = state.distanceMeters < _minDistanceForSpeedMeters ? 0.0 : rolling;
 
-    var tickCalories = 0.0;
-    if (tickSeconds > 0 && speedKmH > 0) {
-      final speedMMin = speedKmH * 16.67; // km/h to m/min
-      // 0% grade. Walking equation below 8 km/h, running above.
-      final vo2 = speedKmH >= 8.0 ? (0.2 * speedMMin) + 3.5 : (0.1 * speedMMin) + 3.5;
-      final mets = vo2 / 3.5;
-
-      final profile = ref.read(profileProvider).value;
-      final weight = profile?.weight ?? 70.0;
-      final height = profile?.height ?? 170.0;
-      final age = profile?.age ?? 25;
-      final gender = profile?.gender ?? 'Male';
-
-      // Mifflin-St Jeor BMR.
-      final bmr = gender.toLowerCase() == 'female'
-          ? (10 * weight) + (6.25 * height) - (5 * age) - 161
-          : (10 * weight) + (6.25 * height) - (5 * age) + 5;
-
-      tickCalories = (bmr / 1440.0) * mets * (tickSeconds / 60.0);
-    }
+    final profile = ref.read(profileProvider).value;
+    final tickCalories = activityCalories(
+      speedKmH: speedKmH,
+      seconds: tickSeconds.toDouble(),
+      body: bodyOf(profile),
+    );
 
     state = state.copyWith(
       speedKmH: speedKmH,
@@ -503,7 +490,12 @@ class TrackingNotifier extends Notifier<TrackingState> {
     if (!force && text == _lastNotificationText) return;
     _lastNotificationText = text;
     _lastNotificationAt = now;
-    ref.read(locationServiceProvider).updateNotification(text, elapsed: _currentElapsed(), running: !paused);
+    ref.read(locationServiceProvider).updateNotification(
+          text,
+          title: _text.l10n.notificationTitle,
+          elapsed: _currentElapsed(),
+          running: !paused,
+        );
   }
 
   // ---------------------------------------------------------- auto-pause
@@ -714,11 +706,21 @@ class TrackingNotifier extends Notifier<TrackingState> {
   }
 }
 
+/// The body measurements calories are estimated from, with the defaults
+/// used when the profile has none.
+BodyProfile bodyOf(ProfileState? profile) => BodyProfile(
+      weightKg: profile?.weight ?? 70.0,
+      heightCm: profile?.height ?? 170.0,
+      age: profile?.age ?? 25,
+      gender: profile?.gender ?? 'Male',
+    );
+
 final runCheckpointStoreProvider = Provider<RunCheckpointStore>((ref) => RunCheckpointStore());
 
-/// The language the app speaks and writes notifications in: the phone's,
-/// if the app has it. Overridden in tests.
-final appLocaleProvider = Provider<Locale>((ref) => appLocaleFor(PlatformDispatcher.instance.locale));
+/// The language the app speaks and writes notifications in: the one chosen
+/// in Settings, else the phone's if the app has it. Overridden in tests.
+final appLocaleProvider =
+    Provider<Locale>((ref) => ref.watch(appLanguageProvider) ?? appLocaleFor(PlatformDispatcher.instance.locale));
 
 final trackingProvider = NotifierProvider<TrackingNotifier, TrackingState>(() {
   return TrackingNotifier();

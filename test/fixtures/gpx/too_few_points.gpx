@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="stride-fixtures" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk><trkseg>
+      <trkpt lat="15.000000" lon="73.500000"><time>2026-11-08T06:30:00Z</time></trkpt>
+      <trkpt lat="15.000126" lon="73.500000"><time>2026-11-08T06:30:05Z</time></trkpt>
+      <trkpt lat="15.000252" lon="73.500000"><time>2026-11-08T06:30:10Z</time></trkpt>
+      <trkpt lat="15.000378" lon="73.500000"><time>2026-11-08T06:30:15Z</time></trkpt>
+      <trkpt lat="15.000504" lon="73.500000"><time>2026-11-08T06:30:20Z</time></trkpt>
+      <trkpt lat="15.000630" lon="73.500000"><time>2026-11-08T06:30:25Z</time></trkpt>
+  </trkseg></trk>
+</gpx>

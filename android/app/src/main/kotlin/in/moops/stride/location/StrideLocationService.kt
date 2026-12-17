@@ -55,9 +55,12 @@ class StrideLocationService : Service() {
      * and [text] holds the frozen time. Quiet: low-importance channel,
      * alerts only once. Null text restores the default wording.
      */
-    fun updateNotification(text: String?, elapsedMs: Long?, running: Boolean) {
+    fun updateNotification(title: String?, text: String?, elapsedMs: Long?, running: Boolean) {
         if (stopping) return
         val builder = notificationBuilder ?: return
+        // The title comes from Dart in the app's language, which may not be
+        // the phone's; the resource is the fallback.
+        builder.setContentTitle(title ?: getString(R.string.tracking_notification_title))
         builder.setContentText(text ?: getString(R.string.tracking_notification_text))
         if (running && elapsedMs != null) {
             builder.setWhen(System.currentTimeMillis() - elapsedMs)

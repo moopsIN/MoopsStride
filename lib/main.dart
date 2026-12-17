@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:stride/features/review/review_prompt.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
@@ -34,6 +35,8 @@ void main() async {
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   final prefs = await SharedPreferences.getInstance();
   await migrateUnitsToProfile(prefs);
+  // The review prompt waits a couple of days after install.
+  await ReviewPrompter(prefs).markFirstSeen(DateTime.now());
 
   runApp(
     ProviderScope(
@@ -88,6 +91,8 @@ class MyApp extends ConsumerWidget {
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: themeMode,
+      // Null follows the phone's language; Settings can pick one.
+      locale: ref.watch(appLanguageProvider),
       localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: supportedAppLocales,
       home: const SplashScreen(),

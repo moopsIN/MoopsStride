@@ -62,6 +62,7 @@ class StrideLocationPlugin : FlutterPlugin, MethodCallHandler, EventChannel.Stre
                 // service isn't running (e.g. a late update after stop).
                 val args = call.arguments as? Map<*, *>
                 StrideLocationService.instance?.updateNotification(
+                    args?.get("title") as? String,
                     args?.get("text") as? String,
                     (args?.get("elapsedMs") as? Number)?.toLong(),
                     args?.get("running") == true,

@@ -1,3 +1,5 @@
+import 'dart:ui' show Locale;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:stride/core/database/local_db.dart';
@@ -111,3 +113,33 @@ final spokenUpdatesProvider =
 
 /// Pause when the runner stops, resume when they go. Off by default; device only.
 final autoPauseProvider = NotifierProvider<DeviceSwitchNotifier, bool>(() => DeviceSwitchNotifier('autoPause', fallback: false));
+
+/// The app's language: null follows the phone (the default), else one of
+/// the app's languages. Device only, like the theme.
+class AppLanguageNotifier extends Notifier<Locale?> {
+  static const _key = 'appLanguage';
+
+  /// Stored codes and the locales they mean.
+  static const choices = {
+    'en': Locale('en'),
+    'es': Locale('es'),
+    'pt': Locale('pt', 'BR'),
+    'de': Locale('de'),
+  };
+
+  @override
+  Locale? build() => choices[ref.read(sharedPreferencesProvider).getString(_key)];
+
+  /// Null goes back to following the phone.
+  void set(Locale? locale) {
+    state = locale;
+    final prefs = ref.read(sharedPreferencesProvider);
+    if (locale == null) {
+      prefs.remove(_key);
+    } else {
+      prefs.setString(_key, locale.languageCode);
+    }
+  }
+}
+
+final appLanguageProvider = NotifierProvider<AppLanguageNotifier, Locale?>(AppLanguageNotifier.new);

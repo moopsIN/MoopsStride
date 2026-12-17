@@ -26,6 +26,8 @@ import 'package:stride/features/profile/presentation/profile_screen.dart';
 import 'package:stride/features/progress/providers/progress_provider.dart';
 import 'package:stride/features/progress/presentation/progress_screen.dart';
 import 'package:stride/features/progress/presentation/weekly_goal_sheet.dart';
+import 'package:stride/features/gpx/data/gpx_files.dart';
+import 'package:stride/features/gpx/presentation/gpx_import_flow.dart';
 import 'package:stride/features/progress/presentation/recap_screen.dart';
 import 'package:stride/features/progress/providers/recap_provider.dart';
 import 'package:stride/features/progress/domain/weekly_goal.dart';
@@ -45,6 +47,13 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
   final MapController _mapController = MapController();
 
   late final AppLifecycleListener _lifecycle;
+  late final GpxFiles _gpxFiles;
+
+  /// Imports a GPX file another app handed to Stride, if there is one.
+  Future<void> _takeIncomingGpx() async {
+    final bytes = await _gpxFiles.takeIncoming();
+    if (bytes != null && mounted) await importGpxBytes(context, ref, bytes);
+  }
 
   @override
   void initState() {
@@ -57,11 +66,15 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(progressProvider.notifier).refresh();
       ref.read(syncEngineProvider).fullSync();
+      _takeIncomingGpx();
     });
+    // A .gpx opened or shared from another app while Stride is running.
+    _gpxFiles = ref.read(gpxFilesProvider)..listen(_takeIncomingGpx);
   }
 
   @override
   void dispose() {
+    _gpxFiles.stopListening();
     _lifecycle.dispose();
     super.dispose();
   }
@@ -99,7 +112,7 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
 
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => RunSummaryScreen(activity: activity, unlocks: unlocks),
+        builder: (_) => RunSummaryScreen(activity: activity, unlocks: unlocks, justSaved: true),
       ),
     );
 

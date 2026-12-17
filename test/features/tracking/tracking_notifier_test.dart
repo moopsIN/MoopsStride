@@ -47,17 +47,25 @@ class FakeLocationService extends NativeLocationService {
   Future<bool> isIgnoringBatteryOptimizations() async => true;
 
   final notifications = <String?>[];
+  final notificationTitles = <String?>[];
   final notificationRunning = <bool>[];
   final notificationElapsed = <Duration>[];
   @override
-  Future<void> updateNotification(String? text, {Duration elapsed = Duration.zero, bool running = false}) async {
+  Future<void> updateNotification(
+    String? text, {
+    String? title,
+    Duration elapsed = Duration.zero,
+    bool running = false,
+  }) async {
     notifications.add(text);
+    notificationTitles.add(title);
     notificationRunning.add(running);
     notificationElapsed.add(elapsed);
   }
 
   void clearNotifications() {
     notifications.clear();
+    notificationTitles.clear();
     notificationRunning.clear();
     notificationElapsed.clear();
   }
@@ -801,6 +809,8 @@ void main() {
           expect(loc.notifications.last, startsWith('0,31 mi · '));
           n.pauseTracking();
           expect(loc.notifications.last, 'Pausiert · 00:05 · 0,31 mi');
+          expect(loc.notificationTitles.last, 'Stride zeichnet deine Aktivität auf',
+              reason: 'the title follows the app language, not the phone\'s');
           c.dispose();
         }));
   });

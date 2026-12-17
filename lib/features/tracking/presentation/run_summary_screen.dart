@@ -18,7 +18,10 @@ import 'package:stride/core/providers/preferences_provider.dart';
 import 'package:stride/core/utils/formatters.dart';
 import 'package:stride/core/widgets/moop.dart';
 import 'package:stride/features/progress/providers/progress_provider.dart';
+import 'package:stride/features/gpx/data/gpx_files.dart';
+import 'package:stride/features/review/review_prompt.dart';
 import 'package:stride/features/tracking/domain/run_breakdown.dart';
+import 'package:stride/features/tracking/providers/tracking_provider.dart';
 import 'package:stride/features/tracking/models/activity_model.dart';
 import 'package:stride/features/tracking/presentation/run_breakdown_view.dart';
 import 'package:stride/l10n/l10n.dart';
@@ -32,7 +35,11 @@ class RunSummaryScreen extends ConsumerStatefulWidget {
   /// What this run unlocked; celebrated once when the summary opens.
   final Unlocks unlocks;
 
-  const RunSummaryScreen({super.key, required this.activity, this.unlocks = Unlocks.none});
+  /// Opened straight after finishing and saving this run (not from
+  /// history): a happy moment that may ask for a Play Store review.
+  final bool justSaved;
+
+  const RunSummaryScreen({super.key, required this.activity, this.unlocks = Unlocks.none, this.justSaved = false});
 
   @override
   ConsumerState<RunSummaryScreen> createState() => _RunSummaryScreenState();
@@ -50,9 +57,31 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
   void initState() {
     super.initState();
     if (!widget.unlocks.isEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) showCelebration(context, widget.unlocks);
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await showCelebration(context, widget.unlocks);
+        // Right after a celebration closes is the happiest moment to ask.
+        if (mounted && widget.justSaved) _maybeAskForReview(ReviewMoment.celebrationClosed);
       });
+    } else if (widget.justSaved) {
+      // Give the summary a moment on screen before anything else appears.
+      Future.delayed(const Duration(seconds: 2), () {
+        if (mounted) _maybeAskForReview(ReviewMoment.runSaved);
+      });
+    }
+  }
+
+  void _maybeAskForReview(ReviewMoment moment) {
+    ref.read(reviewPrompterProvider).maybeAsk(moment, runKept: !TrackingNotifier.isTooShort(activity));
+  }
+
+  Future<void> _exportGpx() async {
+    try {
+      await ref.read(gpxFilesProvider).share(activity, text: context.l10n.gpxShareText);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.l10n.gpxExportFailed)));
+      }
     }
   }
 
@@ -330,6 +359,20 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
           child: Icon(Icons.delete_outline_rounded, color: c.ink, size: 26),
         ),
         const SizedBox(width: 8),
+        if (activity.routePoints.length >= 2) ...[
+          Tooltip(
+            message: context.l10n.gpxExport,
+            child: BrutalCard(
+              width: 58,
+              height: 58,
+              borderRadius: Brutal.radiusSmall,
+              color: c.surface,
+              onTap: _exportGpx,
+              child: Icon(Icons.route_rounded, color: c.ink, size: 26, semanticLabel: context.l10n.gpxExport),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
         Expanded(
           child: BrutalCard(
             height: 58,
