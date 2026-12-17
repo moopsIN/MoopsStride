@@ -885,5 +885,88 @@
   "speechResumed": "Resumed.",
   "@speechResumed": {
     "description": "Spoken aloud by text-to-speech during a run."
+  },
+  "goalTileSet": "SET A WEEKLY GOAL",
+  "@goalTileSet": {
+    "description": "Home tile label when there's no weekly goal yet; tapping it opens the goal picker."
+  },
+  "goalTileProgress": "WEEKLY GOAL · {percent}%",
+  "@goalTileProgress": {
+    "description": "Home tile label under 'done / goal' distance.",
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "goalTileHit": "GOAL HIT! · {percent}%",
+  "@goalTileHit": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "goalSheetTitle": "weekly goal",
+  "@goalSheetTitle": {
+    "description": "Lowercase sheet heading."
+  },
+  "goalSheetBody": "How far do you want to go each week? Weeks run Monday to Sunday.",
+  "goalCustom": "Custom",
+  "@goalCustom": {
+    "description": "Chip for typing your own weekly distance."
+  },
+  "goalCustomHint": "Distance in {unit}",
+  "@goalCustomHint": {
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "goalInvalid": "Enter a distance from 1 to 1000 {unit}.",
+  "@goalInvalid": {
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "goalSave": "Save goal",
+  "goalRemove": "Remove goal",
+  "goalThisWeek": "{done} of {goal} {unit} this week",
+  "@goalThisWeek": {
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "goal": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "goalStreak": "{count, plural, =1{Goal hit 1 week in a row} other{Goal hit {count} weeks in a row}}",
+  "@goalStreak": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "profileWeeklyGoal": "Weekly goal",
+  "profileWeeklyGoalNone": "Weekly goal: none",
+  "profileWeeklyGoalValue": "Weekly goal: {value} {unit}",
+  "@profileWeeklyGoalValue": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
   }
 }

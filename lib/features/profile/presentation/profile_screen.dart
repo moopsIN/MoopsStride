@@ -6,6 +6,7 @@ import 'package:stride/theme/notebook_background.dart';
 import 'package:stride/features/rewards/providers/rewards_provider.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:stride/features/progress/presentation/weekly_goal_sheet.dart';
 import 'package:stride/theme/app_theme.dart';
 import 'package:stride/theme/brutal_card.dart';
 import 'package:stride/core/widgets/moop.dart';
@@ -359,6 +360,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         ],
                         ),
                       ),
+                    ),
+                    const SizedBox(height: 6),
+                    _ActionRow(
+                      icon: Icons.flag_rounded,
+                      label: switch (ref.watch(profileProvider).value?.weeklyGoalMeters) {
+                        null => l10n.profileWeeklyGoalNone,
+                        final goal => l10n.profileWeeklyGoalValue(
+                            goalValueText(context, goal, isKm: isKm), isKm ? 'km' : 'mi'),
+                      },
+                      onTap: () => showWeeklyGoalSheet(context),
                     ),
   
                     _Section(label: l10n.profileAccount),

@@ -351,5 +351,20 @@
   "speechFinishedKm": "Geschafft. {distance} Kilometer in {duration}.",
   "speechFinishedMi": "Geschafft. {distance} Meilen in {duration}.",
   "speechPaused": "Pausiert.",
-  "speechResumed": "Weiter geht's."
+  "speechResumed": "Weiter geht's.",
+  "goalTileSet": "WOCHENZIEL SETZEN",
+  "goalTileProgress": "WOCHENZIEL · {percent} %",
+  "goalTileHit": "ZIEL ERREICHT! · {percent} %",
+  "goalSheetTitle": "wochenziel",
+  "goalSheetBody": "Wie weit willst du pro Woche kommen? Wochen gehen von Montag bis Sonntag.",
+  "goalCustom": "Eigene",
+  "goalCustomHint": "Distanz in {unit}",
+  "goalInvalid": "Gib eine Distanz von 1 bis 1000 {unit} ein.",
+  "goalSave": "Ziel speichern",
+  "goalRemove": "Ziel entfernen",
+  "goalThisWeek": "{done} von {goal} {unit} diese Woche",
+  "goalStreak": "{count, plural, =1{Ziel 1 Woche in Folge erreicht} other{Ziel {count} Wochen in Folge erreicht}}",
+  "profileWeeklyGoal": "Wochenziel",
+  "profileWeeklyGoalNone": "Wochenziel: keins",
+  "profileWeeklyGoalValue": "Wochenziel: {value} {unit}"
 }

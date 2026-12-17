@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:stride/core/database/local_db.dart';
 import 'package:stride/core/utils/formatters.dart';
+import 'package:stride/features/profile/providers/profile_provider.dart';
+import 'package:stride/features/progress/domain/weekly_goal.dart';
 import 'package:stride/features/sync/providers/sync_engine.dart';
 
 final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
@@ -16,11 +18,19 @@ class PreferencesNotifier extends Notifier<bool> {
   }
 
   /// A user's choice: saved to the synced profile so other devices follow.
+  /// A weekly goal is rounded to a whole 5 in the new unit (10 km → 5 mi),
+  /// rather than becoming an odd 6.2 mi.
   Future<void> setKm(bool isKm) async {
+    final changed = state != isKm;
     applyFromProfile(isKm);
-    if (await LocalDatabase.instance.setUnitsPreference(isKm ? 'km' : 'mi')) {
-      ref.read(syncEngineProvider).syncUnsyncedActivities();
+    final db = LocalDatabase.instance;
+    if (!await db.setUnitsPreference(isKm ? 'km' : 'mi')) return;
+    final goal = (await db.getUserProfile())?['weekly_goal_m'];
+    if (changed && goal is num && goal > 0) {
+      await db.updateUserProfile({'weekly_goal_m': WeeklyGoal.snapToUnit(goal.toDouble(), isKm: isKm)});
+      ref.invalidate(profileProvider);
     }
+    ref.read(syncEngineProvider).syncUnsyncedActivities();
   }
 
   /// Adopts the unit from a synced profile without writing it back.

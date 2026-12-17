@@ -351,5 +351,20 @@
   "speechFinishedKm": "Finalizado. {distance} quilômetros em {duration}.",
   "speechFinishedMi": "Finalizado. {distance} milhas em {duration}.",
   "speechPaused": "Pausado.",
-  "speechResumed": "Retomado."
+  "speechResumed": "Retomado.",
+  "goalTileSet": "DEFINA UMA META SEMANAL",
+  "goalTileProgress": "META SEMANAL · {percent}%",
+  "goalTileHit": "META BATIDA! · {percent}%",
+  "goalSheetTitle": "meta semanal",
+  "goalSheetBody": "Quanto você quer percorrer por semana? As semanas vão de segunda a domingo.",
+  "goalCustom": "Outra",
+  "goalCustomHint": "Distância em {unit}",
+  "goalInvalid": "Digite uma distância de 1 a 1000 {unit}.",
+  "goalSave": "Salvar meta",
+  "goalRemove": "Remover meta",
+  "goalThisWeek": "{done} de {goal} {unit} nesta semana",
+  "goalStreak": "{count, plural, =1{Meta batida 1 semana seguida} other{Meta batida {count} semanas seguidas}}",
+  "profileWeeklyGoal": "Meta semanal",
+  "profileWeeklyGoalNone": "Meta semanal: nenhuma",
+  "profileWeeklyGoalValue": "Meta semanal: {value} {unit}"
 }

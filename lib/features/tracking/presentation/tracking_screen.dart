@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:stride/theme/notebook_background.dart';
 import 'package:stride/features/rewards/domain/unlocks.dart';
@@ -23,6 +25,9 @@ import 'package:stride/l10n/l10n.dart';
 import 'package:stride/features/profile/presentation/profile_screen.dart';
 import 'package:stride/features/progress/providers/progress_provider.dart';
 import 'package:stride/features/progress/presentation/progress_screen.dart';
+import 'package:stride/features/progress/presentation/weekly_goal_sheet.dart';
+import 'package:stride/features/progress/domain/weekly_goal.dart';
+import 'package:stride/features/profile/providers/profile_provider.dart';
 import 'package:stride/features/sync/providers/sync_engine.dart';
 import 'package:stride/core/widgets/moop.dart';
 import 'package:stride/theme/app_theme.dart';
@@ -123,7 +128,14 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
   bool _isMapReady = false;
   bool _centeredOnUser = false;
   /// Bumped when "start run" is tapped so Moop cheers.
-  int _startCheer = 0;
+  // The start-button Moop's one-shot reactions: a cheer when a run starts,
+  // a hop at half the weekly goal and a cheer when it's hit.
+  int _moopTick = 0;
+  MoopReaction _moopReaction = MoopReaction.cheer;
+
+  /// A goal milestone reaction is scheduled for after this frame.
+  bool _milestonePending = false;
+  static const _milestoneKey = 'weekly_goal_milestone';
 
   @override
   Widget build(BuildContext context) {
@@ -381,17 +393,72 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
           ),
         ),
         const SizedBox(width: 10),
-        Expanded(
-          child: _InfoBlock(
-            color: c.sky,
-            icon: Icons.calendar_today_rounded,
-            value: _weekDistance(context, progress),
-            label: context.l10n.trackingWeekRuns(progress.weekRuns),
-            onTap: openProgress,
+        Expanded(child: _buildWeekBlock(context, progress)),
+      ],
+    );
+  }
+
+  /// This week's distance; with a goal, progress towards it as a ring.
+  /// Opens the goal picker.
+  Widget _buildWeekBlock(BuildContext context, ProgressState progress) {
+    final c = context.stride;
+    final l10n = context.l10n;
+    final isKm = ref.watch(isKmProvider);
+    final goal = ref.watch(profileProvider).value?.weeklyGoalMeters;
+    void openGoal() => showWeeklyGoalSheet(context);
+
+    if (goal == null) {
+      return _InfoBlock(
+        color: c.sky,
+        icon: Icons.calendar_today_rounded,
+        value: _weekDistance(context, progress),
+        label: l10n.goalTileSet,
+        onTap: openGoal,
+      );
+    }
+
+    final now = DateTime.now();
+    final p = GoalProgress(goalMeters: goal, doneMeters: progress.weekDistanceMeters);
+    _celebrateMilestone(p, now);
+    return Stack(
+      children: [
+        _InfoBlock(
+          color: p.hit ? c.sage : c.sky,
+          icon: p.hit ? Icons.emoji_events_rounded : Icons.calendar_today_rounded,
+          value:
+              '${goalValueText(context, p.doneMeters, isKm: isKm)}/${goalValueText(context, goal, isKm: isKm)}',
+          unit: isKm ? 'km' : 'mi',
+          label: p.hit ? l10n.goalTileHit(p.percent) : l10n.goalTileProgress(p.percent),
+          onTap: openGoal,
+        ),
+        Positioned(
+          top: 10,
+          right: 10,
+          child: IgnorePointer(
+            child: _GoalRing(fraction: p.fraction, color: p.hit ? c.go : c.butter, track: c.outline),
           ),
         ),
       ],
     );
+  }
+
+  /// Moop hops at half the weekly goal and cheers when it's hit, once per
+  /// week and goal (remembered on the device).
+  void _celebrateMilestone(GoalProgress p, DateTime now) {
+    if (_milestonePending) return;
+    final prefs = ref.read(sharedPreferencesProvider);
+    final due = milestoneToCelebrate(p, now, prefs.getString(_milestoneKey));
+    if (due == null) return;
+    _milestonePending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _milestonePending = false;
+      if (!mounted) return;
+      prefs.setString(_milestoneKey, seenMilestone(now, p.goalMeters, due));
+      setState(() {
+        _moopReaction = due == 2 ? MoopReaction.cheer : MoopReaction.hop;
+        _moopTick++;
+      });
+    });
   }
 
   Widget _buildRunStats(BuildContext context, TrackingState state) {
@@ -548,7 +615,10 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
               icon: Icons.directions_run_rounded,
               color: c.go,
               onTap: () async {
-                setState(() => _startCheer++);
+                setState(() {
+                  _moopReaction = MoopReaction.cheer;
+                  _moopTick++;
+                });
                 final ok = await notifier.startTracking();
                 if (ok) {
                   HapticFeedback.mediumImpact();
@@ -567,8 +637,8 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
                   size: 56,
                   greet: true,
                   idleWave: const Duration(seconds: 8),
-                  reaction: MoopReaction.cheer,
-                  reactionTick: _startCheer,
+                  reaction: _moopReaction,
+                  reactionTick: _moopTick,
                   growth: ref.watch(rewardsProvider).moopGrowth,
                 ),
               ),
@@ -626,6 +696,61 @@ class _LevelChip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Progress towards the weekly goal as an outlined ring, full when hit.
+class _GoalRing extends StatelessWidget {
+  final double fraction;
+  final Color color;
+  final Color track;
+  const _GoalRing({required this.fraction, required this.color, required this.track});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 26,
+      height: 26,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: fraction),
+        duration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 700),
+        curve: Curves.easeOutCubic,
+        builder: (context, value, _) => CustomPaint(painter: _RingPainter(value, color, track)),
+      ),
+    );
+  }
+}
+
+class _RingPainter extends CustomPainter {
+  final double fraction;
+  final Color color;
+  final Color track;
+  _RingPainter(this.fraction, this.color, this.track);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = (Offset.zero & size).deflate(3.5);
+    final base = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6.5
+      ..color = track;
+    canvas.drawArc(rect, 0, 2 * math.pi, false, base);
+    if (fraction > 0) {
+      canvas.drawArc(
+        rect,
+        -math.pi / 2,
+        2 * math.pi * fraction,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.5
+          ..strokeCap = StrokeCap.round
+          ..color = color,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) => old.fraction != fraction || old.color != color || old.track != track;
 }
 
 /// A pastel stat block: big value, small mono label.

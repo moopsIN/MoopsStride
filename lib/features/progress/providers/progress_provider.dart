@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:stride/core/database/local_db.dart';
 import 'package:stride/features/progress/data/best_efforts_store.dart';
 import 'package:stride/features/progress/domain/records.dart';
+import 'package:stride/features/progress/domain/weekly_goal.dart';
 import 'package:stride/features/sync/providers/sync_engine.dart';
 import 'package:stride/features/auth/providers/auth_provider.dart';
 import 'package:stride/features/rewards/domain/streaks.dart';
@@ -73,8 +74,7 @@ class ProgressNotifier extends Notifier<ProgressState> {
     final records = Records.compute(activities, efforts);
 
     // Week runs Monday to Sunday, local time.
-    final now = DateTime.now();
-    final weekStart = DateTime(now.year, now.month, now.day - (now.weekday - 1));
+    final weekStart = weekStartOf(DateTime.now());
     final thisWeek = activities.where((a) => !a.startTime.isBefore(weekStart));
 
     state = state.copyWith(

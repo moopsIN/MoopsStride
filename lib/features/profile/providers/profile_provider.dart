@@ -10,6 +10,10 @@ class ProfileState {
   final double height;
   final double weight;
   final String activityLevel;
+
+  /// Weekly distance goal in metres, or null for none. Synced with the
+  /// account like the rest of the profile.
+  final double? weeklyGoalMeters;
   final bool isLoading;
   final bool isSaving;
   final bool hasError;
@@ -22,6 +26,7 @@ class ProfileState {
     this.height = 170.0,
     this.weight = 70.0,
     this.activityLevel = '',
+    this.weeklyGoalMeters,
     this.isLoading = true,
     this.isSaving = false,
     this.hasError = false,
@@ -35,6 +40,8 @@ class ProfileState {
     double? height,
     double? weight,
     String? activityLevel,
+    double? weeklyGoalMeters,
+    bool clearWeeklyGoal = false,
     bool? isLoading,
     bool? isSaving,
     bool? hasError,
@@ -47,6 +54,7 @@ class ProfileState {
       height: height ?? this.height,
       weight: weight ?? this.weight,
       activityLevel: activityLevel ?? this.activityLevel,
+      weeklyGoalMeters: clearWeeklyGoal ? null : (weeklyGoalMeters ?? this.weeklyGoalMeters),
       isLoading: isLoading ?? this.isLoading,
       isSaving: isSaving ?? this.isSaving,
       hasError: hasError ?? this.hasError,
@@ -71,6 +79,7 @@ class ProfileNotifier extends AsyncNotifier<ProfileState> {
         height: (data['height'] as num?)?.toDouble() ?? 170.0,
         weight: (data['weight'] as num?)?.toDouble() ?? 70.0,
         activityLevel: data['activity_level'] as String? ?? '',
+        weeklyGoalMeters: _goal(data['weekly_goal_m']),
         isLoading: false,
       );
     }
@@ -80,6 +89,23 @@ class ProfileNotifier extends AsyncNotifier<ProfileState> {
   Future<void> reload() async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() => _loadProfile());
+  }
+
+  /// Sets (or with null, removes) the weekly goal. Last edit wins across
+  /// devices, like the rest of the profile. A guest's goal stays local.
+  Future<bool> setWeeklyGoal(double? meters) async {
+    final goal = meters != null && meters > 0 ? meters : null;
+    try {
+      await LocalDatabase.instance.updateUserProfile({'weekly_goal_m': goal});
+    } catch (e) {
+      return false;
+    }
+    final current = state.value ?? ProfileState(isLoading: false);
+    state = AsyncData(goal == null
+        ? current.copyWith(clearWeeklyGoal: true)
+        : current.copyWith(weeklyGoalMeters: goal));
+    ref.read(syncEngineProvider).syncUnsyncedActivities();
+    return true;
   }
 
   Future<bool> updateProfile({
@@ -125,6 +151,8 @@ class ProfileNotifier extends AsyncNotifier<ProfileState> {
     }
   }
 }
+
+double? _goal(Object? value) => value is num && value > 0 ? value.toDouble() : null;
 
 final profileProvider = AsyncNotifierProvider<ProfileNotifier, ProfileState>(() {
   return ProfileNotifier();

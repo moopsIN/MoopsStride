@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:stride/core/database/local_db.dart';
 import 'package:stride/core/utils/formatters.dart';
 import 'package:stride/features/progress/presentation/progress_screen.dart';
+import 'package:stride/features/progress/presentation/weekly_goal_sheet.dart';
 import 'package:stride/features/tracking/presentation/run_breakdown_view.dart';
 import 'package:stride/features/tracking/presentation/run_summary_screen.dart';
 import 'package:stride/features/onboarding/presentation/onboarding_screen.dart';
@@ -106,6 +107,38 @@ void main() {
       expect(tester.takeException(), isNull);
       await disposeScreen(tester);
     });
+
+    for (final (name, goal) in [('no goal', null), ('goal under way', 10000.0), ('goal hit', 5000.0)]) {
+      testWidgets('home with $name, 320 px ($tag)', (tester) async {
+        await tester.runAsync(() async {
+          final db = LocalDatabase.instance;
+          await (await db.database).delete('activities');
+          await (await db.database).delete('user_profile');
+          await db.updateUserProfile({'goal': 'Fun', 'weekly_goal_m': goal});
+          // 6.2 km so far this week.
+          await db.insertActivity(oldRun(id: 'w', start: DateTime.now(), meters: 6200, seconds: 2300).toMap());
+        });
+        await pumpScreen(
+          tester,
+          const TrackingScreen(),
+          locale: locale,
+          size: const Size(320, 640),
+          tracking: TrackingState(currentLocation: const LatLng(22.72, 75.86)),
+        );
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
+        await settleFrames(tester);
+        await screenshot(tester, 'home_${name.replaceAll(' ', '_')}_$tag');
+        expect(tester.takeException(), isNull);
+
+        // The weekly tile opens the goal picker.
+        await tester.tap(find.byIcon(goal == 5000.0 ? Icons.emoji_events_rounded : Icons.calendar_today_rounded));
+        await settleFrames(tester, frames: 10);
+        expect(find.byType(WeeklyGoalSheet), findsOneWidget);
+        await screenshot(tester, 'goal_sheet_${name.replaceAll(' ', '_')}_$tag');
+        expect(tester.takeException(), isNull);
+        await disposeScreen(tester);
+      });
+    }
 
     testWidgets('auto-paused run fits a small 320 px phone ($tag)', (tester) async {
       await pumpScreen(
