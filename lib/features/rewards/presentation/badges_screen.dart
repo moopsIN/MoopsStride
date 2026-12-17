@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:stride/core/widgets/screen_header.dart';
 import 'package:stride/features/rewards/domain/badges.dart';
 import 'package:stride/features/rewards/domain/rewards_engine.dart';
+import 'package:stride/features/rewards/presentation/badge_labels.dart';
 import 'package:stride/features/rewards/presentation/rewards_widgets.dart';
 import 'package:stride/features/rewards/providers/rewards_provider.dart';
+import 'package:stride/l10n/l10n.dart';
 import 'package:stride/theme/app_theme.dart';
 
 class BadgesScreen extends ConsumerWidget {
@@ -15,6 +17,7 @@ class BadgesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final rewards = ref.watch(rewardsProvider);
     final text = Theme.of(context).textTheme;
+    final l10n = context.l10n;
     final earned = [for (final id in BadgeId.values) if (rewards.earned.containsKey(id)) id];
     final progressById = {for (final p in rewards.locked) p.id: p};
 
@@ -43,22 +46,22 @@ class BadgesScreen extends ConsumerWidget {
         child: SafeArea(
           child: Column(
             children: [
-              const ScreenHeader(title: 'badges'),
+              ScreenHeader(title: l10n.badgeScreenTitle),
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(20, 8, 16, 28),
                   children: [
                     LevelCard(rewards: rewards),
                     const SizedBox(height: 22),
-                    Text('EARNED · ${earned.length} OF ${BadgeId.values.length}', style: text.labelSmall),
+                    Text(l10n.badgeEarnedCount(earned.length, BadgeId.values.length), style: text.labelSmall),
                     const SizedBox(height: 8),
                     if (earned.isEmpty)
-                      Text('Finish a run to earn your first badge.', style: text.bodyMedium)
+                      Text(l10n.badgeNoneEarned, style: text.bodyMedium)
                     else
                       grid(earned, isEarned: true),
                     if (lockedIds.isNotEmpty) ...[
                       const SizedBox(height: 22),
-                      Text('STILL TO EARN', style: text.labelSmall),
+                      Text(l10n.badgeStillToEarn, style: text.labelSmall),
                       const SizedBox(height: 8),
                       grid(lockedIds, isEarned: false),
                     ],
@@ -75,10 +78,14 @@ class BadgesScreen extends ConsumerWidget {
   void _showDetail(BuildContext context, BadgeId id, RewardsSnapshot rewards) {
     final c = context.stride;
     final text = Theme.of(context).textTheme;
-    final def = badgeDef(id);
+    final l10n = context.l10n;
     final earned = rewards.earned[id];
     final progress = rewards.locked.where((p) => p.id == id).firstOrNull;
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final status = earned != null
+        ? l10n.badgeEarnedOn(context.mediumDate(earned.earnedAt))
+        : progress != null
+            ? badgeHint(context, progress)
+            : '';
 
     showModalBottomSheet(
       context: context,
@@ -90,14 +97,12 @@ class BadgesScreen extends ConsumerWidget {
             children: [
               SizedBox(width: 120, child: BadgeTile(id: id, earned: earned != null, progress: progress?.fraction)),
               const SizedBox(height: 16),
-              Text(badgeHeadline(id), style: text.headlineLarge, textAlign: TextAlign.center),
+              Text(badgeHeadline(id, l10n), style: text.headlineLarge, textAlign: TextAlign.center),
               const SizedBox(height: 6),
-              Text(def.description, style: text.bodyLarge?.copyWith(color: c.inkMuted), textAlign: TextAlign.center),
+              Text(badgeDescription(l10n, id), style: text.bodyLarge?.copyWith(color: c.inkMuted), textAlign: TextAlign.center),
               const SizedBox(height: 12),
               Text(
-                earned != null
-                    ? 'EARNED ${earned.earnedAt.day} ${months[earned.earnedAt.month - 1].toUpperCase()} ${earned.earnedAt.year}'
-                    : (progress?.hint ?? '').toUpperCase(),
+                status.toUpperCase(),
                 style: text.labelMedium,
                 textAlign: TextAlign.center,
               ),

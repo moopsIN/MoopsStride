@@ -43,8 +43,12 @@ class BadgeProgress {
   final BadgeId id;
   /// 0..1, or null where progress isn't meaningful (time-of-day, weekend).
   final double? fraction;
+  /// English hint, for logs and tests. UIs word their own from [current] and
+  /// [target] (metres for distance badges, days for streaks).
   final String hint;
-  const BadgeProgress(this.id, this.fraction, this.hint);
+  final double current;
+  final double target;
+  const BadgeProgress(this.id, this.fraction, this.hint, {this.current = 0, this.target = 0});
 }
 
 /// XP and levels. Level L (1-based) is reached at 25·L·(L−1) XP, so each
@@ -152,12 +156,15 @@ abstract final class RewardsEngine {
       case BadgeKind.firstRun:
         return BadgeProgress(def.id, 0, 'Finish any run');
       case BadgeKind.singleRun:
-        return BadgeProgress(def.id, (best / def.target).clamp(0, 1), 'Best run ${km(best)} / ${km(def.target)} km');
+        return BadgeProgress(def.id, (best / def.target).clamp(0, 1), 'Best run ${km(best)} / ${km(def.target)} km',
+            current: best, target: def.target);
       case BadgeKind.lifetime:
-        return BadgeProgress(def.id, (total / def.target).clamp(0, 1), '${km(total)} / ${km(def.target)} km');
+        return BadgeProgress(def.id, (total / def.target).clamp(0, 1), '${km(total)} / ${km(def.target)} km',
+            current: total, target: def.target);
       case BadgeKind.streak:
         final target = def.target.toInt();
-        return BadgeProgress(def.id, (streak / target).clamp(0, 1), 'Current streak $streak / $target days');
+        return BadgeProgress(def.id, (streak / target).clamp(0, 1), 'Current streak $streak / $target days',
+            current: streak.toDouble(), target: def.target);
       case BadgeKind.timeOfDay:
         return BadgeProgress(def.id, null, def.id == BadgeId.earlyBird ? 'Start before 7 am' : 'Start after 9 pm');
       case BadgeKind.weekend:

@@ -14,6 +14,7 @@ import 'package:stride/core/widgets/screen_header.dart';
 import 'package:stride/features/progress/providers/progress_provider.dart';
 import 'package:stride/features/tracking/models/activity_model.dart';
 import 'package:stride/features/tracking/presentation/run_summary_screen.dart';
+import 'package:stride/l10n/l10n.dart';
 import 'package:stride/theme/app_theme.dart';
 import 'package:stride/theme/brutal_card.dart';
 
@@ -24,6 +25,8 @@ class ProgressScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(progressProvider);
     final isKm = ref.watch(isKmProvider);
+    final speedMode = ref.watch(speedDisplayProvider);
+    final l10n = context.l10n;
 
     return Scaffold(
       body: NotebookBackground(
@@ -31,16 +34,16 @@ class ProgressScreen extends ConsumerWidget {
         child: SafeArea(
           child: Column(
             children: [
-              const ScreenHeader(title: 'progress'),
+              ScreenHeader(title: l10n.progressTitle),
               Expanded(
                 child: state.isLoading
                     ? const Center(child: CircularProgressIndicator())
                     : state.activities.isEmpty
-                        ? const EmptyState(
-                            title: 'no runs yet',
-                            subtitle: 'Moop is napping until your first run.\nTap start on the home screen.',
+                        ? EmptyState(
+                            title: l10n.progressEmptyTitle,
+                            subtitle: l10n.progressEmptySubtitle,
                           )
-                        : _Body(state: state, isKm: isKm),
+                        : _Body(state: state, isKm: isKm, speedMode: speedMode),
               ),
             ],
           ),
@@ -53,8 +56,9 @@ class ProgressScreen extends ConsumerWidget {
 class _Body extends StatelessWidget {
   final ProgressState state;
   final bool isKm;
+  final SpeedDisplay speedMode;
 
-  const _Body({required this.state, required this.isKm});
+  const _Body({required this.state, required this.isKm, required this.speedMode});
 
   double get _unit => isKm ? 1000 : kmPerMile * 1000;
   String get _unitLabel => isKm ? 'km' : 'mi';
@@ -63,6 +67,7 @@ class _Body extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.stride;
     final text = Theme.of(context).textTheme;
+    final l10n = context.l10n;
     final total = state.activities.fold<double>(0, (s, a) => s + a.distanceMeters) / _unit;
     final longest = state.longestRun;
     final fastest = state.fastest5k;
@@ -83,11 +88,11 @@ class _Body extends StatelessWidget {
         const SizedBox(height: 6),
         Row(
           children: [
-            Expanded(child: _Metric(color: c.butter, value: total.toStringAsFixed(1), label: 'TOTAL ${_unitLabel.toUpperCase()}')),
+            Expanded(child: _Metric(color: c.butter, value: context.fixed(total, 1), label: l10n.progressTotalDistance(_unitLabel.toUpperCase()))),
             const SizedBox(width: 6),
-            Expanded(child: _Metric(color: c.sky, value: '${state.activities.length}', label: 'RUNS')),
+            Expanded(child: _Metric(color: c.sky, value: '${state.activities.length}', label: l10n.progressRuns)),
             const SizedBox(width: 6),
-            Expanded(child: _Metric(color: c.blush, value: '${state.currentStreak}', label: 'STREAK')),
+            Expanded(child: _Metric(color: c.blush, value: '${state.currentStreak}', label: l10n.progressStreak)),
           ],
         ),
         const SizedBox(height: 6),
@@ -95,18 +100,20 @@ class _Body extends StatelessWidget {
           _Metric(
             color: c.sage,
             icon: Icons.emoji_events_rounded,
-            value: longest == null ? '--' : '${(longest.distanceMeters / _unit).toStringAsFixed(2)} $_unitLabel',
-            label: 'LONGEST RUN',
+            value: longest == null ? '--' : '${context.fixed(longest.distanceMeters / _unit, 2)} $_unitLabel',
+            label: l10n.progressLongestRun,
           ),
           _Metric(
             color: c.surface,
             icon: Icons.bolt_rounded,
-            value: fastest == null ? '--' : '${formatPace(fastest.avgSpeedKmH, isKm: isKm)} /$_unitLabel',
-            label: 'FASTEST 5K PACE',
+            value: fastest == null
+                ? '--'
+                : '${formatSpeedOrPace(fastest.avgSpeedKmH, isKm: isKm, mode: speedMode, decimalSeparator: context.decimalSeparator)} ${speedUnit(speedMode, isKm: isKm)}',
+            label: l10n.progressFastest5k,
           ),
         ),
         const SizedBox(height: 22),
-        Text('RECENT RUNS (${_unitLabel.toUpperCase()})', style: text.labelSmall),
+        Text(l10n.progressRecentRuns(_unitLabel.toUpperCase()), style: text.labelSmall),
         const SizedBox(height: 8),
         BrutalCard(
           height: 190,
@@ -114,10 +121,10 @@ class _Body extends StatelessWidget {
           child: _RecentChart(activities: state.activities, unitMeters: _unit),
         ),
         const SizedBox(height: 22),
-        Text('HISTORY', style: text.labelSmall),
+        Text(l10n.progressHistory, style: text.labelSmall),
         const SizedBox(height: 8),
         for (final (i, a) in state.activities.indexed)
-          _HistoryRow(activity: a, isKm: isKm, color: [c.butter, c.sky, c.blush, c.sage][i % 4]),
+          _HistoryRow(activity: a, isKm: isKm, speedMode: speedMode, color: [c.butter, c.sky, c.blush, c.sage][i % 4]),
       ].animate(interval: 30.ms).fadeIn(duration: 250.ms),
     );
   }
@@ -193,7 +200,7 @@ class _RecentChart extends StatelessWidget {
             sideTitles: SideTitles(
               showTitles: true,
               reservedSize: 18,
-              getTitlesWidget: (v, meta) => Text(values[v.toInt()].toStringAsFixed(1), style: text.labelSmall),
+              getTitlesWidget: (v, meta) => Text(context.fixed(values[v.toInt()], 1), style: text.labelSmall),
             ),
           ),
           bottomTitles: AxisTitles(
@@ -230,16 +237,18 @@ class _RecentChart extends StatelessWidget {
 class _HistoryRow extends StatelessWidget {
   final ActivityModel activity;
   final bool isKm;
+  final SpeedDisplay speedMode;
   final Color color;
 
-  const _HistoryRow({required this.activity, required this.isKm, required this.color});
+  const _HistoryRow({required this.activity, required this.isKm, required this.speedMode, required this.color});
 
   @override
   Widget build(BuildContext context) {
     final c = context.stride;
     final text = Theme.of(context).textTheme;
-    const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
     final d = activity.startTime;
+    // Abbreviations like "Dez." lose their dot to fit the small date tile.
+    final month = context.shortMonth(d).replaceAll('.', '').toUpperCase();
     final distance = activity.distanceMeters / (isKm ? 1000 : kmPerMile * 1000);
 
     return BrutalCard(
@@ -263,7 +272,7 @@ class _HistoryRow extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text('${d.day}', style: text.headlineSmall?.copyWith(color: c.onPastel, height: 1)),
-                Text(months[d.month - 1], style: text.labelSmall?.copyWith(color: c.onPastel, fontSize: 10)),
+                Text(month, style: text.labelSmall?.copyWith(color: c.onPastel, fontSize: 10)),
               ],
             ),
           ),
@@ -272,10 +281,10 @@ class _HistoryRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('${distance.toStringAsFixed(2)} ${isKm ? 'km' : 'mi'}', style: text.headlineSmall),
+                Text('${context.fixed(distance, 2)} ${isKm ? 'km' : 'mi'}', style: text.headlineSmall),
                 const SizedBox(height: 2),
                 Text(
-                  '${formatDuration(activity.durationSeconds)} · ${formatPace(activity.avgSpeedKmH, isKm: isKm)} /${isKm ? 'km' : 'mi'}',
+                  '${formatDuration(activity.durationSeconds)} · ${formatSpeedOrPace(activity.avgSpeedKmH, isKm: isKm, mode: speedMode, decimalSeparator: context.decimalSeparator)} ${speedUnit(speedMode, isKm: isKm)}',
                   style: text.bodyMedium,
                 ),
               ],

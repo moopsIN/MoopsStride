@@ -15,6 +15,7 @@ import 'package:stride/features/auth/providers/auth_provider.dart';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
+import 'package:stride/l10n/l10n.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
   const AuthScreen({super.key});
@@ -28,28 +29,27 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   final _passwordController = TextEditingController();
   bool _isLoading = false;
 
+  /// Friendly, translated text for an auth failure. Raw exception messages
+  /// (Firebase, platform, Google sign-in) are English-only and technical, so
+  /// anything not mapped here gets a generic message instead.
   String _getErrorMessage(Object e) {
+    final l10n = context.l10n;
     if (e is FirebaseAuthException) {
+      debugPrint('Auth failed: ${e.code} ${e.message}');
       return switch (e.code) {
-        'invalid-email' => 'That email address looks invalid.',
-        'weak-password' => 'Choose a stronger password (at least 6 characters).',
-        'email-already-in-use' => 'This email is already registered. Check your password, or reset it.',
-        'too-many-requests' => 'Too many attempts. Wait a moment and try again.',
-        'network-request-failed' => 'No connection. Check your network and try again.',
-        'user-disabled' => 'This account has been disabled.',
-        'account-exists-with-different-credential' =>
-          'This email is already registered with a password. Sign in with email instead.',
-        _ => e.message ?? 'Authentication failed.',
+        'invalid-email' => l10n.authErrorInvalidEmail,
+        'weak-password' => l10n.authErrorWeakPassword,
+        'email-already-in-use' => l10n.authErrorEmailInUse,
+        'too-many-requests' => l10n.authErrorTooManyRequests,
+        'network-request-failed' => l10n.authErrorNetwork,
+        'user-disabled' => l10n.authErrorUserDisabled,
+        'account-exists-with-different-credential' => l10n.authErrorDifferentCredential,
+        _ => l10n.authErrorGeneric,
       };
     }
-    if (e is PlatformException) {
-      return e.message ?? 'An unexpected platform error occurred.';
-    }
-    final msg = e.toString();
-    if (msg.startsWith('Exception: ')) {
-      return msg.substring(11);
-    }
-    return msg;
+    debugPrint('Auth failed: $e');
+    if (e is PlatformException) return l10n.authErrorPlatform;
+    return l10n.authErrorGeneric;
   }
 
   void _handleGuestLogin() {
@@ -139,27 +139,26 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text("Couldn't Sign In"),
-        content: Text(
-            "The email or password is incorrect.\n\nNew to Stride? Create an account for $email."),
+        title: Text(ctx.l10n.authSignInFailedTitle),
+        content: Text(ctx.l10n.authSignInFailedBody(email)),
         actions: [
           TextButton(
             onPressed: () {
               Navigator.of(ctx).pop();
               _sendPasswordReset(email);
             },
-            child: const Text('Forgot Password?'),
+            child: Text(ctx.l10n.authForgotPassword),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Try Again'),
+            child: Text(ctx.l10n.commonTryAgain),
           ),
           FilledButton(
             onPressed: () {
               Navigator.of(ctx).pop();
               _showCreateAccountDialog(email, password, setSheetState);
             },
-            child: const Text('Create Account'),
+            child: Text(ctx.l10n.authCreateAccount),
           ),
         ],
       ),
@@ -175,33 +174,33 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Create Account'),
+          title: Text(ctx.l10n.authCreateAccount),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Confirm the password for $email.'),
+              Text(ctx.l10n.authConfirmPasswordFor(email)),
               const SizedBox(height: 16),
               TextField(
                 controller: confirmController,
                 obscureText: true,
                 autofocus: true,
-                decoration: InputDecoration(labelText: 'Confirm password', errorText: error),
+                decoration: InputDecoration(labelText: ctx.l10n.authConfirmPasswordLabel, errorText: error),
               ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(ctx.l10n.commonCancel)),
             FilledButton(
               onPressed: () {
                 if (confirmController.text != password) {
-                  setDialogState(() => error = "Passwords don't match");
+                  setDialogState(() => error = ctx.l10n.authPasswordsDontMatch);
                   return;
                 }
                 Navigator.of(ctx).pop();
                 _createAccount(email, password, setSheetState);
               },
-              child: const Text('Create'),
+              child: Text(ctx.l10n.authCreate),
             ),
           ],
         ),
@@ -215,7 +214,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       await ref.read(authProvider.notifier).signUpWithEmail(email, password);
       if (mounted) {
         if (Navigator.of(context).canPop()) Navigator.of(context).pop(); // close sheet
-        _showSnack('Account created. Check your inbox to verify your email.');
+        _showSnack(context.l10n.authAccountCreated);
         await _routeAfterLogin();
       }
     } catch (err) {
@@ -227,13 +226,13 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
 
   Future<void> _sendPasswordReset(String email) async {
     if (email.isEmpty) {
-      _showSnack('Enter your email first, then tap Forgot Password.');
+      _showSnack(context.l10n.authEnterEmailFirst);
       return;
     }
     try {
       await ref.read(authProvider.notifier).sendPasswordReset(email);
       // Same message whether or not the account exists, to avoid leaking it.
-      if (mounted) _showSnack('If an account exists for $email, a reset link is on its way.');
+      if (mounted) _showSnack(context.l10n.authResetLinkSent(email));
     } catch (e) {
       if (mounted) _showSnack(_getErrorMessage(e));
     }
@@ -268,6 +267,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setSheetState) {
             final text = Theme.of(context).textTheme;
+            final l10n = context.l10n;
             return Padding(
               padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
               child: SafeArea(
@@ -288,15 +288,15 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         ),
                       ),
                       const SizedBox(height: 18),
-                      Text('continue with email', style: text.headlineLarge),
+                      Text(l10n.authEmailSheetTitle, style: text.headlineLarge),
                       const SizedBox(height: 4),
-                      Text("We'll sign you in, or help you create an account.", style: text.bodyMedium),
+                      Text(l10n.authEmailSheetSubtitle, style: text.bodyMedium),
                       const SizedBox(height: 20),
                       TextField(
                         controller: _emailController,
-                        decoration: const InputDecoration(
-                          labelText: 'Email',
-                          prefixIcon: Icon(Icons.alternate_email_rounded),
+                        decoration: InputDecoration(
+                          labelText: l10n.authEmailLabel,
+                          prefixIcon: const Icon(Icons.alternate_email_rounded),
                         ),
                         keyboardType: TextInputType.emailAddress,
                         autofillHints: const [AutofillHints.email],
@@ -304,9 +304,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       const SizedBox(height: 12),
                       TextField(
                         controller: _passwordController,
-                        decoration: const InputDecoration(
-                          labelText: 'Password',
-                          prefixIcon: Icon(Icons.lock_outline_rounded),
+                        decoration: InputDecoration(
+                          labelText: l10n.authPasswordLabel,
+                          prefixIcon: const Icon(Icons.lock_outline_rounded),
                         ),
                         obscureText: true,
                         autofillHints: const [AutofillHints.password],
@@ -315,12 +315,12 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         alignment: Alignment.centerRight,
                         child: TextButton(
                           onPressed: () => _sendPasswordReset(_emailController.text.trim()),
-                          child: const Text('Forgot password?'),
+                          child: Text(l10n.authForgotPassword),
                         ),
                       ),
                       const SizedBox(height: 4),
                       PrimaryButton(
-                        text: 'Continue',
+                        text: l10n.commonContinue,
                         isLoading: _isLoading,
                         onPressed: () => _handleEmailAuth(setSheetState),
                       ),
@@ -339,6 +339,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   Widget build(BuildContext context) {
     final c = context.stride;
     final text = Theme.of(context).textTheme;
+    final l10n = context.l10n;
     return Scaffold(
       body: NotebookBackground(
         seed: 1,
@@ -378,7 +379,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           ),
                           const SizedBox(height: 16),
                           Text(
-                            'The offline-first running tracker.\nNo account needed to start.',
+                            l10n.authTagline,
                             style: text.bodyLarge?.copyWith(color: c.onPastel, fontWeight: FontWeight.w500),
                           ),
                         ],
@@ -386,7 +387,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     ).animate().fadeIn(duration: 400.ms).slideY(begin: 0.08, curve: Curves.easeOut),
                     const SizedBox(height: 28),
                     PrimaryButton(
-                      text: 'Start tracking now',
+                      text: l10n.authStartTracking,
                       icon: Icons.directions_run_rounded,
                       isLoading: _isLoading,
                       onPressed: _handleGuestLogin,
@@ -397,14 +398,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         Expanded(child: Divider(color: c.outline.withValues(alpha: 0.25), thickness: 2)),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: Text('OR BACK UP YOUR RUNS', style: text.labelSmall),
+                          child: Text(l10n.authBackUpDivider, style: text.labelSmall),
                         ),
                         Expanded(child: Divider(color: c.outline.withValues(alpha: 0.25), thickness: 2)),
                       ],
                     ),
                     const SizedBox(height: 18),
                     PrimaryButton(
-                      text: 'Continue with Google',
+                      text: l10n.authContinueWithGoogle,
                       icon: Icons.g_mobiledata_rounded,
                       color: c.surface,
                       foregroundColor: c.ink,
@@ -412,14 +413,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     ),
                     const SizedBox(height: 10),
                     PrimaryButton(
-                      text: 'Continue with email',
+                      text: l10n.authContinueWithEmail,
                       icon: Icons.alternate_email_rounded,
                       color: c.sky,
                       onPressed: _isLoading ? () {} : _showEmailAuthSheet,
                     ),
                     const SizedBox(height: 24),
                     Text(
-                      'Your runs stay on this device unless you sign in.',
+                      l10n.authLocalOnlyNote,
                       textAlign: TextAlign.center,
                       style: text.bodySmall,
                     ),

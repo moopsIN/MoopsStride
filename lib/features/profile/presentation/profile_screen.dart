@@ -18,8 +18,11 @@ import 'package:stride/features/profile/presentation/about_screen.dart';
 import 'package:stride/features/profile/providers/profile_provider.dart';
 import 'package:stride/core/providers/preferences_provider.dart';
 import 'package:stride/core/utils/formatters.dart';
+import 'package:stride/l10n/l10n.dart';
+import 'package:stride/features/profile/profile_labels.dart';
 import 'package:stride/core/database/local_db.dart';
 import 'package:stride/features/sync/providers/sync_engine.dart';
+import 'package:stride/features/sync/presentation/sync_prompt_screen.dart' show syncErrorText;
 import 'package:stride/features/progress/providers/progress_provider.dart';
 import 'package:stride/features/onboarding/providers/onboarding_provider.dart';
 import 'package:stride/features/tracking/providers/tracking_provider.dart';
@@ -42,9 +45,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     setState(() => _isSyncing = false);
     ref.invalidate(pendingSyncCountProvider);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(ok
-          ? 'Everything is synced.'
-          : "Couldn't sync everything. Check your connection and try again."),
+      content: Text(ok ? context.l10n.profileSyncDone : context.l10n.profileSyncFailed),
       behavior: SnackBarBehavior.floating,
     ));
   }
@@ -54,8 +55,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _blockIfRunInProgress() {
     final status = ref.read(trackingProvider).status;
     if (status != TrackingStatus.active && status != TrackingStatus.paused) return false;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('Finish your current run first.'),
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(context.l10n.profileFinishRunFirst),
       behavior: SnackBarBehavior.floating,
     ));
     return true;
@@ -73,20 +74,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         final shouldForce = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: const Text('Unsynced Data'),
-            content: const Text('Some runs or profile changes haven\'t been synced to the cloud yet. Logging out will wipe them from this device.\n\nAre you sure you want to logout?'),
+            title: Text(ctx.l10n.profileUnsyncedTitle),
+            content: Text(ctx.l10n.profileUnsyncedBody),
             actions: [
-              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(ctx.l10n.commonCancel)),
               TextButton(
                 onPressed: () {
                   Navigator.of(ctx).pop(false);
                   _handleSignOut(); // try again
                 },
-                child: const Text('Try Again'),
+                child: Text(ctx.l10n.commonTryAgain),
               ),
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(true),
-                child: Text('Logout Anyway', style: TextStyle(color: Theme.of(ctx).colorScheme.error, fontWeight: FontWeight.w700)),
+                child: Text(ctx.l10n.profileLogoutAnyway, style: TextStyle(color: Theme.of(ctx).colorScheme.error, fontWeight: FontWeight.w700)),
               ),
             ],
           ),
@@ -106,14 +107,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete Account?'),
-        content: const Text(
-            'This permanently deletes your account, all your runs and your profile, from the cloud and from this device. This cannot be undone.'),
+        title: Text(ctx.l10n.profileDeleteTitle),
+        content: Text(ctx.l10n.profileDeleteBody),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(ctx.l10n.commonCancel)),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text('Delete Account', style: TextStyle(color: Theme.of(ctx).colorScheme.error, fontWeight: FontWeight.w700)),
+            child: Text(ctx.l10n.profileDeleteConfirm, style: TextStyle(color: Theme.of(ctx).colorScheme.error, fontWeight: FontWeight.w700)),
           ),
         ],
       ),
@@ -138,12 +138,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     } catch (e) {
       if (mounted) {
         final message = switch (e) {
-          SyncException(:final message) => message,
+          SyncException(:final error) => syncErrorText(context.l10n, error),
           FirebaseAuthException(code: 'invalid-credential' || 'wrong-password') =>
-            'Incorrect password.',
+            context.l10n.profileErrorWrongPassword,
           FirebaseAuthException(code: 'network-request-failed') =>
-            'No connection. Check your network and try again.',
-          _ => "Couldn't delete your account: $e",
+            context.l10n.profileErrorNoConnection,
+          _ => context.l10n.profileErrorDeleteFailed,
         };
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(message),
@@ -163,18 +163,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     return showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Confirm Your Password'),
+        title: Text(ctx.l10n.profilePasswordTitle),
         content: TextField(
           controller: controller,
           obscureText: true,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Password'),
+          decoration: InputDecoration(labelText: ctx.l10n.profilePasswordLabel),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(ctx.l10n.commonCancel)),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(controller.text),
-            child: const Text('Continue'),
+            child: Text(ctx.l10n.commonContinue),
           ),
         ],
       ),
@@ -219,13 +219,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final isGuest = user == null;
     final isKm = ref.watch(isKmProvider);
     final isKg = ref.watch(isKgProvider);
+    final l10n = context.l10n;
 
     final status = isGuest
-        ? 'Tracking locally on this device'
+        ? l10n.profileStatusGuest
         : switch (ref.watch(pendingSyncCountProvider).value) {
-            null || 0 => 'Synced to your account',
-            1 => '1 change waiting to sync',
-            final n => '$n changes waiting to sync',
+            null || 0 => l10n.profileStatusSynced,
+            final int n => l10n.profileStatusPending(n),
           };
 
     return Scaffold(
@@ -234,7 +234,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         child: SafeArea(
           child: Column(
             children: [
-              const ScreenHeader(title: 'settings'),
+              ScreenHeader(title: l10n.profileTitle),
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(20, 8, 16, 28),
@@ -257,7 +257,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  isGuest ? 'guest runner' : (user.email ?? 'runner'),
+                                  isGuest ? l10n.profileGuestName : (user.email ?? l10n.profileDefaultName),
                                   style: text.headlineSmall?.copyWith(color: c.onPastel),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -272,9 +272,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ),
   
                     _Section(
-                      label: 'ABOUT YOU',
+                      label: l10n.profileAboutYou,
                       trailing: _SmallButton(
-                        label: 'EDIT',
+                        label: l10n.profileEdit,
                         icon: Icons.edit_rounded,
                         onTap: () => Navigator.of(context).push(
                           MaterialPageRoute(builder: (_) => const EditProfileScreen()),
@@ -286,22 +286,22 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                         child: Column(
                           children: [
-                            _DetailRow(icon: Icons.flag_rounded, label: 'Goal', value: p.goal),
-                            _DetailRow(icon: Icons.trending_up_rounded, label: 'Experience', value: p.experienceLevel),
-                            _DetailRow(icon: Icons.bolt_rounded, label: 'Activity', value: p.activityLevel),
-                            _DetailRow(icon: Icons.person_outline_rounded, label: 'Gender', value: p.gender),
-                            _DetailRow(icon: Icons.cake_rounded, label: 'Age', value: '${p.age} yrs'),
+                            _DetailRow(icon: Icons.flag_rounded, label: l10n.profileGoal, value: profileValueLabel(l10n, p.goal)),
+                            _DetailRow(icon: Icons.trending_up_rounded, label: l10n.profileExperience, value: profileValueLabel(l10n, p.experienceLevel)),
+                            _DetailRow(icon: Icons.bolt_rounded, label: l10n.profileActivity, value: profileValueLabel(l10n, p.activityLevel)),
+                            _DetailRow(icon: Icons.person_outline_rounded, label: l10n.profileGender, value: profileValueLabel(l10n, p.gender)),
+                            _DetailRow(icon: Icons.cake_rounded, label: l10n.profileAge, value: l10n.profileAgeValue(p.age)),
                             _DetailRow(
                               icon: Icons.height_rounded,
-                              label: 'Height',
+                              label: l10n.profileHeight,
                               value: '${p.height.toStringAsFixed(0)} cm (${formatHeightToFtIn(p.height)})',
                             ),
                             _DetailRow(
                               icon: Icons.monitor_weight_rounded,
-                              label: 'Weight',
+                              label: l10n.profileWeight,
                               value: isKg
-                                  ? '${p.weight.toStringAsFixed(1)} kg'
-                                  : '${kgToLbs(p.weight).toStringAsFixed(1)} lbs',
+                                  ? '${context.fixed(p.weight, 1)} kg'
+                                  : '${context.fixed(kgToLbs(p.weight), 1)} lbs',
                               last: true,
                             ),
                           ],
@@ -311,10 +311,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         padding: EdgeInsets.all(32),
                         child: Center(child: CircularProgressIndicator()),
                       ),
-                      error: (err, stack) => Text("Couldn't load your profile.", style: text.bodyMedium),
+                      error: (err, stack) => Text(l10n.profileLoadError, style: text.bodyMedium),
                     ),
   
-                    const _Section(label: 'PREFERENCES'),
+                    _Section(label: l10n.profilePreferences),
                     BrutalCard(
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       // Switch tiles paint ripples on the nearest Material, which
@@ -324,16 +324,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         child: Column(
                         children: [
                           _SwitchRow(
-                            title: 'Distance in kilometres',
-                            subtitle: isKm ? 'Kilometres (km)' : 'Miles (mi)',
+                            title: l10n.profileDistanceTitle,
+                            subtitle: isKm ? l10n.profileDistanceKm : l10n.profileDistanceMiles,
                             value: isKm,
                             onChanged: (v) => ref.read(isKmProvider.notifier).setKm(v),
                           ),
                           _SwitchRow(
-                            title: 'Weight in kilograms',
-                            subtitle: isKg ? 'Kilograms (kg)' : 'Pounds (lbs)',
+                            title: l10n.profileWeightTitle,
+                            subtitle: isKg ? l10n.profileWeightKg : l10n.profileWeightLbs,
                             value: isKg,
                             onChanged: (v) => ref.read(isKgProvider.notifier).setKg(v),
+                          ),
+                          _SpeedRow(
+                            mode: ref.watch(speedDisplayProvider),
+                            isKm: isKm,
+                            onChanged: (m) => ref.read(speedDisplayProvider.notifier).set(m),
                           ),
                           _ThemeRow(
                             mode: themeMode,
@@ -344,25 +349,25 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       ),
                     ),
   
-                    const _Section(label: 'ACCOUNT'),
+                    _Section(label: l10n.profileAccount),
                     if (!isGuest)
                       _ActionRow(
                         icon: Icons.cloud_sync_rounded,
-                        label: 'Sync now',
+                        label: l10n.profileSyncNow,
                         color: c.sky,
                         busy: _isSyncing,
                         onTap: _isSyncing ? null : _handleSyncNow,
                       ),
                     _ActionRow(
                       icon: Icons.info_outline_rounded,
-                      label: 'About Stride',
+                      label: l10n.profileAbout,
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(builder: (_) => const AboutScreen()),
                       ),
                     ),
                     _ActionRow(
                       icon: isGuest ? Icons.login_rounded : Icons.logout_rounded,
-                      label: isGuest ? 'Sign in to back up runs' : 'Sign out',
+                      label: isGuest ? l10n.profileSignInBackup : l10n.profileSignOut,
                       color: isGuest ? c.butter : null,
                       onTap: () async {
                         if (isGuest) {
@@ -375,7 +380,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     if (!isGuest)
                       _ActionRow(
                         icon: Icons.delete_forever_rounded,
-                        label: 'Delete account',
+                        label: l10n.profileDeleteAccount,
                         color: c.blush,
                         busy: _isDeleting,
                         onTap: _isDeleting ? null : _handleDeleteAccount,
@@ -447,6 +452,54 @@ class _DetailRow extends StatelessWidget {
   }
 }
 
+/// Speed (km/h, mph) or pace (time per km/mi) on the run screens.
+class _SpeedRow extends StatelessWidget {
+  final SpeedDisplay mode;
+  final bool isKm;
+  final ValueChanged<SpeedDisplay> onChanged;
+
+  const _SpeedRow({required this.mode, required this.isKm, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final l10n = context.l10n;
+    final speedUnitLabel = speedUnit(SpeedDisplay.speed, isKm: isKm);
+    final paceUnitLabel = 'min${speedUnit(SpeedDisplay.pace, isKm: isKm)}';
+    final speedExample = '${context.fixed(10, 1)} $speedUnitLabel';
+    final paceExample = '6\'00" $paceUnitLabel';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(l10n.profileSpeedTitle, style: text.titleMedium),
+          const SizedBox(height: 2),
+          Text(
+            mode == SpeedDisplay.speed
+                ? l10n.profileSpeedHint(speedExample)
+                : (isKm ? l10n.profilePaceHintKm(paceExample) : l10n.profilePaceHintMi(paceExample)),
+            style: text.bodySmall,
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<SpeedDisplay>(
+              segments: [
+                ButtonSegment(value: SpeedDisplay.speed, label: Text(l10n.profileSpeedOption(speedUnitLabel)), icon: const Icon(Icons.speed_rounded)),
+                ButtonSegment(value: SpeedDisplay.pace, label: Text(l10n.profilePaceOption(paceUnitLabel)), icon: const Icon(Icons.timer_outlined)),
+              ],
+              selected: {mode},
+              onSelectionChanged: (s) => onChanged(s.first),
+              showSelectedIcon: false,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Appearance: follow the device (default), or force light or dark.
 class _ThemeRow extends StatelessWidget {
   final ThemeMode mode;
@@ -457,25 +510,26 @@ class _ThemeRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final l10n = context.l10n;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Appearance', style: text.titleMedium),
+          Text(l10n.profileAppearance, style: text.titleMedium),
           const SizedBox(height: 2),
           Text(
-            mode == ThemeMode.system ? 'Matches your device setting' : 'Overrides your device setting',
+            mode == ThemeMode.system ? l10n.profileThemeSystemHint : l10n.profileThemeOverrideHint,
             style: text.bodySmall,
           ),
           const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,
             child: SegmentedButton<ThemeMode>(
-              segments: const [
-                ButtonSegment(value: ThemeMode.system, label: Text('System'), icon: Icon(Icons.phone_android_rounded)),
-                ButtonSegment(value: ThemeMode.light, label: Text('Light'), icon: Icon(Icons.light_mode_rounded)),
-                ButtonSegment(value: ThemeMode.dark, label: Text('Dark'), icon: Icon(Icons.dark_mode_rounded)),
+              segments: [
+                ButtonSegment(value: ThemeMode.system, label: Text(l10n.profileThemeSystem), icon: const Icon(Icons.phone_android_rounded)),
+                ButtonSegment(value: ThemeMode.light, label: Text(l10n.profileThemeLight), icon: const Icon(Icons.light_mode_rounded)),
+                ButtonSegment(value: ThemeMode.dark, label: Text(l10n.profileThemeDark), icon: const Icon(Icons.dark_mode_rounded)),
               ],
               selected: {mode},
               onSelectionChanged: (s) => onChanged(s.first),

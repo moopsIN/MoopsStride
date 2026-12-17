@@ -11,6 +11,7 @@ import 'package:stride/core/database/local_db.dart';
 import 'package:stride/core/widgets/moop.dart';
 import 'package:stride/theme/app_theme.dart';
 import 'package:stride/theme/brutal_card.dart';
+import 'package:stride/l10n/l10n.dart';
 
 class SyncPromptScreen extends ConsumerStatefulWidget {
   /// True when we couldn't tell whether the account has cloud data. The user
@@ -50,7 +51,7 @@ class _SyncPromptScreenState extends ConsumerState<SyncPromptScreen> {
         // Retry the check; it decides between this prompt and onboarding.
         next = await SyncPromptScreen.routeFor(ref, user.uid);
         if (next is SyncPromptScreen && next.cloudUnreachable) {
-          throw SyncException("Still can't reach the cloud. Check your connection.");
+          throw SyncException(SyncError.unreachable);
         }
       } else {
         await ref.read(syncEngineProvider).pullFromCloud(user.uid);
@@ -61,10 +62,11 @@ class _SyncPromptScreenState extends ConsumerState<SyncPromptScreen> {
             : const OnboardingScreen();
       }
     } catch (e) {
+      debugPrint('Sync failed: $e');
       if (!mounted) return;
       setState(() => _isSyncing = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(e is SyncException ? e.message : 'Sync failed: $e'),
+        content: Text(e is SyncException ? syncErrorText(context.l10n, e.error) : context.l10n.syncPromptSyncFailed),
         behavior: SnackBarBehavior.floating,
       ));
       return;
@@ -88,13 +90,13 @@ class _SyncPromptScreenState extends ConsumerState<SyncPromptScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Start Fresh?'),
-        content: const Text('This will permanently delete all your previous runs and profile data from the cloud. This action cannot be undone.\n\nAre you sure?'),
+        title: Text(ctx.l10n.syncPromptStartFreshTitle),
+        content: Text(ctx.l10n.syncPromptStartFreshBody),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(ctx.l10n.commonCancel)),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text('Delete Everything', style: TextStyle(color: Theme.of(ctx).colorScheme.error, fontWeight: FontWeight.w700)),
+            child: Text(ctx.l10n.syncPromptDeleteEverything, style: TextStyle(color: Theme.of(ctx).colorScheme.error, fontWeight: FontWeight.w700)),
           ),
         ],
       ),
@@ -111,7 +113,7 @@ class _SyncPromptScreenState extends ConsumerState<SyncPromptScreen> {
         if (!mounted) return;
         setState(() => _isWiping = false);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(e.message),
+          content: Text(syncErrorText(context.l10n, e.error)),
           behavior: SnackBarBehavior.floating,
         ));
         return;
@@ -129,6 +131,7 @@ class _SyncPromptScreenState extends ConsumerState<SyncPromptScreen> {
     final c = context.stride;
     final text = Theme.of(context).textTheme;
     final unreachable = widget.cloudUnreachable;
+    final l10n = context.l10n;
     return Scaffold(
       body: NotebookBackground(
         seed: 3,
@@ -147,15 +150,15 @@ class _SyncPromptScreenState extends ConsumerState<SyncPromptScreen> {
                       Moop(size: 120, mood: unreachable ? MoopMood.shocked : MoopMood.excited),
                       const SizedBox(height: 16),
                       Text(
-                        unreachable ? "couldn't reach the cloud" : 'welcome back!',
+                        unreachable ? l10n.syncPromptUnreachableTitle : l10n.syncPromptWelcomeTitle,
                         style: text.headlineLarge?.copyWith(color: c.onPastel),
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 10),
                       Text(
                         unreachable
-                            ? "We couldn't check your account for saved runs. Try again once you're online, or continue and they'll merge in automatically later."
-                            : 'Your profile and past runs are saved to your account. Bring them to this device?',
+                            ? l10n.syncPromptUnreachableBody
+                            : l10n.syncPromptWelcomeBody,
                         style: text.bodyLarge?.copyWith(color: c.onPastel),
                         textAlign: TextAlign.center,
                       ),
@@ -164,7 +167,7 @@ class _SyncPromptScreenState extends ConsumerState<SyncPromptScreen> {
                 ).animate().fadeIn(duration: 350.ms).slideY(begin: 0.08, curve: Curves.easeOut),
                 const Spacer(),
                 PrimaryButton(
-                  text: unreachable ? 'Try again' : 'Sync my runs',
+                  text: unreachable ? l10n.commonTryAgain : l10n.syncPromptSyncMyRuns,
                   icon: unreachable ? Icons.refresh_rounded : Icons.cloud_download_rounded,
                   isLoading: _isSyncing,
                   onPressed: (_isSyncing || _isWiping) ? () {} : _handleSyncNow,
@@ -172,14 +175,14 @@ class _SyncPromptScreenState extends ConsumerState<SyncPromptScreen> {
                 const SizedBox(height: 10),
                 if (unreachable)
                   PrimaryButton(
-                    text: 'Continue without syncing',
+                    text: l10n.syncPromptContinueWithoutSync,
                     color: c.surface,
                     foregroundColor: c.ink,
                     onPressed: _isSyncing ? () {} : _handleContinueOffline,
                   )
                 else
                   PrimaryButton(
-                    text: 'Start fresh (delete cloud data)',
+                    text: l10n.syncPromptStartFresh,
                     icon: Icons.delete_outline_rounded,
                     color: c.surface,
                     foregroundColor: c.coral,
@@ -194,3 +197,9 @@ class _SyncPromptScreenState extends ConsumerState<SyncPromptScreen> {
     );
   }
 }
+
+/// User-facing wording for a [SyncError].
+String syncErrorText(AppLocalizations l10n, SyncError error) => switch (error) {
+      SyncError.unreachable => l10n.syncErrorUnreachable,
+      SyncError.wipeFailed => l10n.syncErrorWipeFailed,
+    };

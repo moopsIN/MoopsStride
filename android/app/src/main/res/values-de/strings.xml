@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tracking_notification_title">Stride zeichnet deine Aktivität auf</string>
+    <string name="tracking_notification_text">Tippe, um zu deinem Lauf oder Spaziergang zurückzukehren.</string>
+    <string name="tracking_channel_name">Stride-Standortverfolgung</string>
+</resources>

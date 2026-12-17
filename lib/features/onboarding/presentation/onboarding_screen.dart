@@ -14,6 +14,8 @@ import 'package:stride/core/utils/formatters.dart';
 import 'package:stride/theme/brutal_card.dart';
 import 'package:stride/features/tracking/presentation/tracking_screen.dart';
 import 'package:stride/features/tracking/providers/native_location_service.dart';
+import 'package:stride/features/profile/profile_labels.dart';
+import 'package:stride/l10n/l10n.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -159,8 +161,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   void _finishOnboarding() async {
-    final height = double.tryParse(_heightController.text) ?? 170.0;
-    var weight = double.tryParse(_weightController.text) ?? 70.0;
+    final height = parseUserDouble(_heightController.text) ?? 170.0;
+    var weight = parseUserDouble(_weightController.text) ?? 70.0;
     final isKg = ref.read(isKgProvider);
     if (!isKg) {
       weight = lbsToKg(weight);
@@ -263,7 +265,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 16, 16),
                 child: PrimaryButton(
-                  text: _currentPage == _stepCount - 1 ? 'Get Started' : 'Next',
+                  text: _currentPage == _stepCount - 1 ? context.l10n.onboardingGetStarted : context.l10n.commonNext,
                   isLoading: state.isSaving,
                   onPressed: _nextPage,
                 ),
@@ -276,19 +278,20 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Widget _buildGoalStep() {
+    final l10n = context.l10n;
     return _StepContainer(
       step: 1,
       total: _stepCount,
       moop: _moop(1),
-      title: 'What is your primary goal?',
+      title: l10n.onboardingGoalTitle,
       children: [
-        _buildOptionChip('Build Endurance', () {
+        _buildOptionChip(l10n.onboardingGoalEndurance, () {
           ref.read(onboardingProvider.notifier).setGoal('Endurance');
         }, ref.read(onboardingProvider).goal == 'Endurance'),
-        _buildOptionChip('Lose Weight', () {
+        _buildOptionChip(l10n.onboardingGoalWeightLoss, () {
           ref.read(onboardingProvider.notifier).setGoal('Weight Loss');
         }, ref.read(onboardingProvider).goal == 'Weight Loss'),
-        _buildOptionChip('Just for Fun', () {
+        _buildOptionChip(l10n.onboardingGoalFun, () {
           ref.read(onboardingProvider.notifier).setGoal('Fun');
         }, ref.read(onboardingProvider).goal == 'Fun'),
       ],
@@ -296,19 +299,20 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Widget _buildExperienceStep() {
+    final l10n = context.l10n;
     return _StepContainer(
       step: 2,
       total: _stepCount,
       moop: _moop(2),
-      title: 'What is your experience level?',
+      title: l10n.onboardingExperienceTitle,
       children: [
-        _buildOptionChip('Beginner', () {
+        _buildOptionChip(profileValueLabel(l10n, 'Beginner'), () {
           ref.read(onboardingProvider.notifier).setExperienceLevel('Beginner');
         }, ref.read(onboardingProvider).experienceLevel == 'Beginner'),
-        _buildOptionChip('Intermediate', () {
+        _buildOptionChip(profileValueLabel(l10n, 'Intermediate'), () {
           ref.read(onboardingProvider.notifier).setExperienceLevel('Intermediate');
         }, ref.read(onboardingProvider).experienceLevel == 'Intermediate'),
-        _buildOptionChip('Advanced', () {
+        _buildOptionChip(profileValueLabel(l10n, 'Advanced'), () {
           ref.read(onboardingProvider.notifier).setExperienceLevel('Advanced');
         }, ref.read(onboardingProvider).experienceLevel == 'Advanced'),
       ],
@@ -316,11 +320,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Widget _buildGenderAgeStep() {
+    final l10n = context.l10n;
     return _StepContainer(
       step: 3,
       total: _stepCount,
       moop: _moop(3),
-      title: 'What is your gender & age?',
+      title: l10n.onboardingGenderAgeTitle,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -333,7 +338,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         const SizedBox(height: 24),
         Row(
           children: [
-            Expanded(child: _buildMetricField(_ageController, 'Age', 'yrs', isInt: true)),
+            Expanded(child: _buildMetricField(_ageController, l10n.onboardingAge, l10n.onboardingYearsUnit, isInt: true)),
           ],
         ),
       ],
@@ -356,7 +361,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         children: [
           Icon(icon, size: 34, color: isSelected ? c.onPastel : c.ink),
           const SizedBox(height: 6),
-          Text(label.toUpperCase(),
+          Text(profileValueLabel(context.l10n, label).toUpperCase(),
               style: Theme.of(context).textTheme.labelMedium?.copyWith(color: isSelected ? c.onPastel : c.ink)),
         ],
       ),
@@ -367,19 +372,20 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final isKm = ref.watch(isKmProvider);
     final isKg = ref.watch(isKgProvider);
     final theme = Theme.of(context);
+    final l10n = context.l10n;
 
     return _StepContainer(
       step: 4,
       total: _stepCount,
       moop: _moop(4),
-      title: 'Tell us a bit about yourself',
+      title: l10n.onboardingAboutYouTitle,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
             Column(
               children: [
-                Text('Distance Units', style: theme.textTheme.labelSmall),
+                Text(l10n.onboardingDistanceUnits, style: theme.textTheme.labelSmall),
                 const SizedBox(height: 8),
                 Transform.scale(
                   scale: 1.1,
@@ -397,7 +403,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             ),
             Column(
               children: [
-                Text('Weight Units', style: theme.textTheme.labelSmall),
+                Text(l10n.onboardingWeightUnits, style: theme.textTheme.labelSmall),
                 const SizedBox(height: 8),
                 Transform.scale(
                   scale: 1.1,
@@ -421,12 +427,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         ValueListenableBuilder<TextEditingValue>(
           valueListenable: _heightController,
           builder: (context, value, child) {
-            final cm = double.tryParse(value.text) ?? 0.0;
+            final cm = parseUserDouble(value.text) ?? 0.0;
             return Row(
               children: [
                 Expanded(
                   flex: 6,
-                  child: _buildMetricField(_heightController, 'Height', 'cm'),
+                  child: _buildMetricField(_heightController, l10n.onboardingHeight, 'cm'),
                 ),
                 Expanded(
                   flex: 4,
@@ -445,16 +451,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         ValueListenableBuilder<TextEditingValue>(
           valueListenable: _weightController,
           builder: (context, value, child) {
-            final weight = double.tryParse(value.text) ?? 0.0;
+            final weight = parseUserDouble(value.text) ?? 0.0;
             final conversionText = isKg 
-                ? '${kgToLbs(weight).toStringAsFixed(1)} lbs' 
-                : '${lbsToKg(weight).toStringAsFixed(1)} kg';
+                ? '${context.fixed(kgToLbs(weight), 1)} lbs'
+                : '${context.fixed(lbsToKg(weight), 1)} kg';
             
             return Row(
               children: [
                 Expanded(
                   flex: 6,
-                  child: _buildMetricField(_weightController, 'Weight', isKg ? 'kg' : 'lbs'),
+                  child: _buildMetricField(_weightController, l10n.onboardingWeight, isKg ? 'kg' : 'lbs'),
                 ),
                 Expanded(
                   flex: 4,
@@ -473,8 +479,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         AnimatedBuilder(
           animation: Listenable.merge([_heightController, _weightController]),
           builder: (context, _) {
-            final heightCm = double.tryParse(_heightController.text) ?? 0.0;
-            var weight = double.tryParse(_weightController.text) ?? 0.0;
+            final heightCm = parseUserDouble(_heightController.text) ?? 0.0;
+            var weight = parseUserDouble(_weightController.text) ?? 0.0;
             
             if (!isKg) {
               weight = lbsToKg(weight);
@@ -491,16 +497,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             Color color = c.surface;
             if (bmi > 0) {
               if (bmi < 18.5) {
-                category = 'Underweight';
+                category = l10n.onboardingBmiUnderweight;
                 color = c.sky;
               } else if (bmi < 25) {
-                category = 'Normal';
+                category = l10n.onboardingBmiNormal;
                 color = c.sage;
               } else if (bmi < 30) {
-                category = 'Overweight';
+                category = l10n.onboardingBmiOverweight;
                 color = c.butter;
               } else {
-                category = 'Obese';
+                category = l10n.onboardingBmiObese;
                 color = c.blush;
               }
             }
@@ -514,9 +520,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('BODY MASS INDEX', style: theme.textTheme.labelSmall?.copyWith(color: c.onPastel)),
+                      Text(l10n.onboardingBmiLabel, style: theme.textTheme.labelSmall?.copyWith(color: c.onPastel)),
                       const SizedBox(height: 4),
-                      Text(bmi.toStringAsFixed(1), style: theme.textTheme.displaySmall?.copyWith(color: c.onPastel)),
+                      Text(context.fixed(bmi, 1), style: theme.textTheme.displaySmall?.copyWith(color: c.onPastel)),
                     ],
                   ),
                   BrutalPill(text: category.toUpperCase(), color: c.surface),
@@ -561,19 +567,20 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Widget _buildActivityStep() {
+    final l10n = context.l10n;
     return _StepContainer(
       step: 5,
       total: _stepCount,
       moop: _moop(5),
-      title: 'How active are you normally?',
+      title: l10n.onboardingActivityTitle,
       children: [
-        _buildOptionChip('Sedentary', () {
+        _buildOptionChip(profileValueLabel(l10n, 'Sedentary'), () {
           ref.read(onboardingProvider.notifier).setActivityLevel('Sedentary');
         }, ref.read(onboardingProvider).activityLevel == 'Sedentary'),
-        _buildOptionChip('Lightly Active', () {
+        _buildOptionChip(profileValueLabel(l10n, 'Light'), () {
           ref.read(onboardingProvider.notifier).setActivityLevel('Light');
         }, ref.read(onboardingProvider).activityLevel == 'Light'),
-        _buildOptionChip('Very Active', () {
+        _buildOptionChip(profileValueLabel(l10n, 'Active'), () {
           ref.read(onboardingProvider.notifier).setActivityLevel('Active');
         }, ref.read(onboardingProvider).activityLevel == 'Active'),
       ],
@@ -581,21 +588,21 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Widget _buildLocationPermissionStep() {
+    final l10n = context.l10n;
     return _StepContainer(
       step: 6,
       total: _stepCount,
       moop: _moop(6),
-      title: 'Can we see your route?',
+      title: l10n.onboardingLocationTitle,
       children: [
         _PermissionCard(
           icon: Icons.location_on_rounded,
           color: context.stride.sky,
-          description:
-              "Stride uses GPS to draw your route and work out your distance and pace while you run. It's only ever used while you're actively tracking a run.",
+          description: l10n.onboardingLocationDescription,
           granted: _locationGranted,
           requesting: _locationRequesting,
-          grantedLabel: 'Location allowed',
-          actionLabel: 'Allow location access',
+          grantedLabel: l10n.onboardingLocationGranted,
+          actionLabel: l10n.onboardingLocationAction,
           onTap: _requestLocationPermission,
         ),
       ],
@@ -603,21 +610,21 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Widget _buildStepsPermissionStep() {
+    final l10n = context.l10n;
     return _StepContainer(
       step: 7,
       total: _stepCount,
       moop: _moop(7),
-      title: 'Count every step?',
+      title: l10n.onboardingStepsTitle,
       children: [
         _PermissionCard(
           icon: Icons.directions_walk_rounded,
           color: context.stride.sage,
-          description:
-              "Stride reads your phone's step counter to show steps for the day and for each run. It never knows anything else about what you're doing.",
+          description: l10n.onboardingStepsDescription,
           granted: _activityGranted,
           requesting: _activityRequesting,
-          grantedLabel: 'Steps allowed',
-          actionLabel: 'Allow step counting',
+          grantedLabel: l10n.onboardingStepsGranted,
+          actionLabel: l10n.onboardingStepsAction,
           onTap: _requestActivityPermission,
         ),
       ],
@@ -625,21 +632,21 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Widget _buildNotificationPermissionStep() {
+    final l10n = context.l10n;
     return _StepContainer(
       step: 8,
       total: _stepCount,
       moop: _moop(8),
-      title: 'Keep you posted?',
+      title: l10n.onboardingNotificationsTitle,
       children: [
         _PermissionCard(
           icon: Icons.notifications_active_rounded,
           color: context.stride.blush,
-          description:
-              "While you're tracking a run, Stride shows a persistent notification so you can see it's recording — especially useful with the screen locked.",
+          description: l10n.onboardingNotificationsDescription,
           granted: _notificationGranted,
           requesting: _notificationRequesting,
-          grantedLabel: 'Notifications allowed',
-          actionLabel: 'Allow notifications',
+          grantedLabel: l10n.onboardingNotificationsGranted,
+          actionLabel: l10n.onboardingNotificationsAction,
           onTap: _requestNotificationPermission,
         ),
       ],
@@ -721,7 +728,7 @@ class _StepContainer extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    BrutalPill(text: 'STEP $step OF $total', color: context.stride.sky),
+                    BrutalPill(text: context.l10n.onboardingStepOf(step, total), color: context.stride.sky),
                     const SizedBox(height: 12),
                     Text(title, style: theme.textTheme.headlineLarge),
                   ],
@@ -796,7 +803,7 @@ class _PermissionCard extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            granted ? "You're all set — change this any time in Settings." : "You can skip this and allow it later.",
+            granted ? context.l10n.onboardingPermissionGrantedHint : context.l10n.onboardingPermissionSkipHint,
             textAlign: TextAlign.center,
             style: text.labelSmall?.copyWith(color: c.onPastel),
           ),

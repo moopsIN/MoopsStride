@@ -55,8 +55,8 @@ class StrideLocationService : Service() {
         )
 
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Stride is tracking your activity")
-            .setContentText("Tap to return to your run or walk.")
+            .setContentTitle(getString(R.string.tracking_notification_title))
+            .setContentText(getString(R.string.tracking_notification_text))
             .setSmallIcon(R.drawable.ic_stat_stride)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
@@ -148,7 +148,7 @@ class StrideLocationService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val serviceChannel = NotificationChannel(
                 CHANNEL_ID,
-                "Stride Location Tracking",
+                getString(R.string.tracking_channel_name),
                 NotificationManager.IMPORTANCE_LOW
             )
             val manager = getSystemService(NotificationManager::class.java)

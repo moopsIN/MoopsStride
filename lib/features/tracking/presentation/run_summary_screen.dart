@@ -19,6 +19,7 @@ import 'package:stride/core/utils/formatters.dart';
 import 'package:stride/core/widgets/moop.dart';
 import 'package:stride/features/progress/providers/progress_provider.dart';
 import 'package:stride/features/tracking/models/activity_model.dart';
+import 'package:stride/l10n/l10n.dart';
 import 'package:stride/theme/app_theme.dart';
 import 'package:stride/theme/brutal_card.dart';
 
@@ -83,7 +84,7 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
                           _buildStatsGrid(context),
                           if (_isCapturing) ...[
                             const SizedBox(height: 14),
-                            Text('tracked with stride · by moops',
+                            Text(context.l10n.summaryShareFooter,
                                 textAlign: TextAlign.center,
                                 style: Theme.of(context).textTheme.labelSmall),
                           ],
@@ -188,7 +189,7 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
         children: [
           const Moop(size: 64, mood: MoopMood.sleepy, animate: false),
           const SizedBox(height: 8),
-          Text('no route recorded', style: Theme.of(context).textTheme.bodyMedium),
+          Text(context.l10n.summaryNoRoute, style: Theme.of(context).textTheme.bodyMedium),
         ],
       ),
     );
@@ -210,7 +211,7 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '${activity.type.toUpperCase()} · ${_formatDate(activity.startTime)}',
+                '${activity.type == 'walk' ? context.l10n.summaryTypeWalk : context.l10n.summaryTypeRun} · ${_formatDate(context, activity.startTime)}',
                 style: text.labelSmall,
               ),
               const SizedBox(height: 6),
@@ -223,7 +224,7 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        distance.toStringAsFixed(2),
+                        context.fixed(distance, 2),
                         style: text.displayLarge?.copyWith(fontSize: 64, height: 1),
                       ),
                     ),
@@ -245,18 +246,22 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
   Widget _buildStatsGrid(BuildContext context) {
     final c = context.stride;
     final isKm = ref.watch(isKmProvider);
+    final speedMode = ref.watch(speedDisplayProvider);
+    final unit = speedUnit(speedMode, isKm: isKm).toUpperCase();
+    final l10n = context.l10n;
     Widget row(Widget a, Widget b) => Row(
           children: [Expanded(child: a), const SizedBox(width: 6), Expanded(child: b)],
         );
     return Column(
       children: [
         row(
-          _StatTile(color: c.butter, icon: Icons.schedule_rounded, label: 'TIME', value: formatDuration(activity.durationSeconds)),
+          _StatTile(color: c.butter, icon: Icons.schedule_rounded, label: l10n.summaryTime, value: formatDuration(activity.durationSeconds)),
           _StatTile(
             color: c.blush,
             icon: Icons.speed_rounded,
-            label: isKm ? 'AVG PACE /KM' : 'AVG PACE /MI',
-            value: formatPace(activity.avgSpeedKmH, isKm: isKm),
+            label: speedMode == SpeedDisplay.speed ? l10n.summaryAvgSpeed(unit) : l10n.summaryAvgPace(unit),
+            value: formatSpeedOrPace(activity.avgSpeedKmH,
+                isKm: isKm, mode: speedMode, decimalSeparator: context.decimalSeparator),
           ),
         ),
         const SizedBox(height: 6),
@@ -264,10 +269,10 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
           _StatTile(
             color: c.sky,
             icon: Icons.local_fire_department_rounded,
-            label: 'CALORIES',
+            label: l10n.summaryCalories,
             value: activity.caloriesEstimate.toStringAsFixed(0),
           ),
-          _StatTile(color: c.sage, icon: Icons.directions_walk_rounded, label: 'STEPS', value: '${activity.steps}'),
+          _StatTile(color: c.sage, icon: Icons.directions_walk_rounded, label: l10n.summarySteps, value: '${activity.steps}'),
         ),
       ].animate(interval: 60.ms).fadeIn(duration: 300.ms).slideY(begin: 0.2, curve: Curves.easeOut),
     );
@@ -296,7 +301,7 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
             onTap: () => Navigator.of(context).popUntil((route) => route.isFirst),
             child: Center(
               child: Text(
-                'done',
+                context.l10n.summaryDone,
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: c.onBrand),
               ),
             ),
@@ -332,11 +337,13 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
       final file = File('${tempDir.path}/stride_run_summary.png');
       await file.writeAsBytes(pngBytes);
 
+      if (!mounted) return;
+      final shareText = context.l10n.summaryShareText;
       // ignore: deprecated_member_use
-      await Share.shareXFiles([XFile(file.path)], text: 'Check out my run on Stride by Moops!');
+      await Share.shareXFiles([XFile(file.path)], text: shareText);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Failed to share run.')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.l10n.summaryShareFailed)));
       }
     } finally {
       if (mounted) {
@@ -354,6 +361,7 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final progress = ref.read(progressProvider.notifier);
     final id = activity.id;
+    final l10n = context.l10n;
 
     await progress.deleteActivity(id);
     if (!context.mounted) return;
@@ -362,13 +370,13 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
     messenger.clearSnackBars();
     messenger
         .showSnackBar(SnackBar(
-          content: const Text('Run deleted'),
+          content: Text(l10n.summaryRunDeleted),
           duration: const Duration(seconds: 5),
           action: SnackBarAction(
-            label: 'UNDO',
+            label: l10n.summaryUndo,
             onPressed: () async {
               if (!await progress.undoDelete(id)) {
-                messenger.showSnackBar(const SnackBar(content: Text("Couldn't restore that run.")));
+                messenger.showSnackBar(SnackBar(content: Text(l10n.summaryRestoreFailed)));
               }
             },
           ),
@@ -379,13 +387,9 @@ class _RunSummaryScreenState extends ConsumerState<RunSummaryScreen> {
     });
   }
 
-  String _formatDate(DateTime dt) {
-    const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-    final hour12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
-    final ampm = dt.hour < 12 ? 'AM' : 'PM';
-    final minute = dt.minute.toString().padLeft(2, '0');
-    return '${months[dt.month - 1]} ${dt.day}, ${dt.year} · $hour12:$minute $ampm';
-  }
+  /// e.g. "DEC 17, 2026 · 6:05 PM" or "17 DIC 2026 · 18:05".
+  String _formatDate(BuildContext context, DateTime dt) =>
+      '${context.mediumDate(dt).toUpperCase()} · ${context.clockTime(dt).toUpperCase()}';
 }
 
 class _StatTile extends StatelessWidget {

@@ -42,7 +42,10 @@ class RouteRecorder {
 
   /// Returns true if the fix was accepted (route and/or distance changed).
   bool add(LatLng point, {double? accuracy}) {
-    if (accuracy != null && (accuracy < 0 || accuracy > maxAccuracyMeters)) return false;
+    // NaN compares false with everything, so check it explicitly: one NaN
+    // fix would otherwise poison the distance for the rest of the run.
+    if (!point.latitude.isFinite || !point.longitude.isFinite) return false;
+    if (accuracy != null && (!accuracy.isFinite || accuracy < 0 || accuracy > maxAccuracyMeters)) return false;
 
     if (_points.isEmpty) {
       _points.add(point);
@@ -83,6 +86,7 @@ class RollingSpeed {
     }
     final (t0, d0) = _samples.first;
     final dt = elapsedSeconds - t0;
+    if (!distanceMeters.isFinite || !d0.isFinite) return 0;
     if (dt <= 0) return 0;
     final dd = distanceMeters - d0;
     return dd <= 0 ? 0 : (dd / 1000) / (dt / 3600);

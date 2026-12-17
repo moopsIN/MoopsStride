@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:clock/clock.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +21,9 @@ import 'package:stride/features/profile/providers/profile_provider.dart';
 
 enum TrackingStatus { notStarted, active, paused, stopped }
 
+/// One-off messages for the UI to show (and then clear); the UI words them.
+enum TrackingNotice { runRecovered, locationLost }
+
 class TrackingState {
   final TrackingStatus status;
   final List<LatLng> routePoints;
@@ -28,7 +32,7 @@ class TrackingState {
   final DateTime? startTime;
   final LatLng? currentLocation;
   final int currentSteps;
-  final String? errorMessage;
+  final TrackingNotice? notice;
   final double speedKmH;
   final double caloriesEstimate;
 
@@ -40,7 +44,7 @@ class TrackingState {
     this.startTime,
     this.currentLocation,
     this.currentSteps = 0,
-    this.errorMessage,
+    this.notice,
     this.speedKmH = 0.0,
     this.caloriesEstimate = 0.0,
   });
@@ -53,8 +57,8 @@ class TrackingState {
     DateTime? startTime,
     LatLng? currentLocation,
     int? currentSteps,
-    String? errorMessage,
-    bool clearErrorMessage = false,
+    TrackingNotice? notice,
+    bool clearNotice = false,
     double? speedKmH,
     double? caloriesEstimate,
   }) {
@@ -66,7 +70,7 @@ class TrackingState {
       startTime: startTime ?? this.startTime,
       currentLocation: currentLocation ?? this.currentLocation,
       currentSteps: currentSteps ?? this.currentSteps,
-      errorMessage: clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
+      notice: clearNotice ? null : (notice ?? this.notice),
       speedKmH: speedKmH ?? this.speedKmH,
       caloriesEstimate: caloriesEstimate ?? this.caloriesEstimate,
     );
@@ -134,7 +138,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
 
   Duration _currentElapsed() {
     if (_lastResumedAt == null) return _accumulatedDuration;
-    return _accumulatedDuration + DateTime.now().difference(_lastResumedAt!);
+    return _accumulatedDuration + clock.now().difference(_lastResumedAt!);
   }
 
   void _tickDuration() {
@@ -242,14 +246,14 @@ class TrackingNotifier extends Notifier<TrackingState> {
       currentSteps: cp.steps,
       caloriesEstimate: cp.calories,
       currentLocation: cp.route.isEmpty ? null : cp.route.last,
-      errorMessage: 'Your unfinished run was saved. Resume it, or hold to finish.',
+      notice: TrackingNotice.runRecovered,
     );
   }
 
   void _saveCheckpoint() {
     if (!_inRun) return;
     _checkpoints.save(RunCheckpoint(
-      startTime: state.startTime ?? DateTime.now(),
+      startTime: state.startTime ?? clock.now(),
       elapsed: _currentElapsed(),
       route: _route.points,
       distanceMeters: _route.distanceMeters,
@@ -297,9 +301,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
       if (state.status == TrackingStatus.active) pauseTracking();
       _positionSubscription?.cancel();
       _positionSubscription = null;
-      state = state.copyWith(
-        errorMessage: 'Location permission was lost, so tracking has been paused.',
-      );
+      state = state.copyWith(notice: TrackingNotice.locationLost);
     });
     return true;
   }
@@ -315,7 +317,10 @@ class TrackingNotifier extends Notifier<TrackingState> {
 
   void _onFix(LocationFix fix) {
     if (state.status != TrackingStatus.active) return;
-    if (!_route.add(LatLng(fix.latitude, fix.longitude), accuracy: fix.accuracy)) return;
+    // Garbage from the platform (NaN, out of range) never reaches the route.
+    final lat = fix.latitude, lng = fix.longitude;
+    if (!lat.isFinite || !lng.isFinite || lat.abs() > 90 || lng.abs() > 180) return;
+    if (!_route.add(LatLng(lat, lng), accuracy: fix.accuracy)) return;
 
     final points = _route.points;
     state = state.copyWith(
@@ -341,7 +346,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
 
       if (!await _startSensors()) return false;
 
-      final now = DateTime.now();
+      final now = clock.now();
       _lastResumedAt = now;
       state = state.copyWith(
         status: TrackingStatus.active,
@@ -363,15 +368,15 @@ class TrackingNotifier extends Notifier<TrackingState> {
 
   void pauseTracking() {
     if (_lastResumedAt != null) {
-      _accumulatedDuration += DateTime.now().difference(_lastResumedAt!);
+      _accumulatedDuration += clock.now().difference(_lastResumedAt!);
       _lastResumedAt = null;
     }
     state = state.copyWith(status: TrackingStatus.paused, durationSeconds: _accumulatedDuration.inSeconds);
     _saveCheckpoint();
   }
 
-  void clearError() {
-    state = state.copyWith(clearErrorMessage: true);
+  void clearNotice() {
+    state = state.copyWith(clearNotice: true);
   }
 
   /// Returns false if tracking couldn't restart (e.g. permission denied
@@ -387,7 +392,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
     }
     // Distance covered while paused isn't part of the run.
     _route.markGap();
-    _lastResumedAt = DateTime.now();
+    _lastResumedAt = clock.now();
     state = state.copyWith(status: TrackingStatus.active);
     return true;
   }
@@ -411,7 +416,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
 
     await ref.read(locationServiceProvider).stopService();
 
-    final endTime = DateTime.now();
+    final endTime = clock.now();
     final startTime = state.startTime ?? endTime.subtract(Duration(seconds: state.durationSeconds));
     final distance = state.distanceMeters;
     final duration = state.durationSeconds;

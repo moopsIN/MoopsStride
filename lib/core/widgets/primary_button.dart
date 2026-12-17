@@ -50,9 +50,16 @@ class PrimaryButton extends StatelessWidget {
                       Icon(icon, size: 20, color: fg),
                       const SizedBox(width: 10),
                     ],
-                    Text(
-                      text,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(color: fg, fontSize: 16),
+                    // Long labels (often in translations) wrap to a second
+                    // line instead of overflowing the button.
+                    Flexible(
+                      child: Text(
+                        text,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(color: fg, fontSize: 16),
+                      ),
                     ),
                   ],
                 ),

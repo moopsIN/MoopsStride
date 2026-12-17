@@ -9,6 +9,8 @@ import 'package:stride/core/utils/formatters.dart';
 import 'package:stride/theme/app_theme.dart';
 import 'package:stride/theme/brutal_card.dart';
 import 'package:stride/core/widgets/screen_header.dart';
+import 'package:stride/features/profile/profile_labels.dart';
+import 'package:stride/l10n/l10n.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
   const EditProfileScreen({super.key});
@@ -68,8 +70,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   Future<void> _saveProfile() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final height = double.tryParse(_heightController.text) ?? 170.0;
-    var weight = double.tryParse(_weightController.text) ?? 70.0;
+    final height = parseUserDouble(_heightController.text) ?? 170.0;
+    var weight = parseUserDouble(_weightController.text) ?? 70.0;
     
     final isKg = ref.read(isKgProvider);
     if (!isKg) {
@@ -90,12 +92,12 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
     if (success && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Profile updated successfully!')),
+        SnackBar(content: Text(context.l10n.editProfileUpdated)),
       );
       Navigator.of(context).pop();
     } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Failed to update profile.')),
+        SnackBar(content: Text(context.l10n.editProfileUpdateFailed)),
       );
     }
   }
@@ -128,7 +130,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
           items: items.map((String val) {
             return DropdownMenuItem<String>(
               value: val,
-              child: Text(val),
+              child: Text(profileValueLabel(context.l10n, val)),
             );
           }).toList(),
           onChanged: onChanged,
@@ -177,6 +179,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     final theme = Theme.of(context);
     final state = ref.watch(profileProvider);
     final isKg = ref.watch(isKgProvider);
+    final l10n = context.l10n;
 
     return Scaffold(
       body: NotebookBackground(
@@ -184,7 +187,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         child: SafeArea(
           child: Column(
             children: [
-              const ScreenHeader(title: 'edit profile'),
+              ScreenHeader(title: l10n.editProfileTitle),
               Expanded(
                 child: state.when(
           data: (profileState) {
@@ -195,28 +198,28 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _sectionLabel(context, 'BODY METRICS'),
+                      _sectionLabel(context, l10n.editProfileBodyMetrics),
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           ValueListenableBuilder<TextEditingValue>(
                             valueListenable: _heightController,
                             builder: (context, value, child) {
-                              final cm = double.tryParse(value.text) ?? 0.0;
-                              return _buildMetricField(context, 'HEIGHT', _heightController, 'cm', subtitle: formatHeightToFtIn(cm));
+                              final cm = parseUserDouble(value.text) ?? 0.0;
+                              return _buildMetricField(context, l10n.editProfileHeight, _heightController, 'cm', subtitle: formatHeightToFtIn(cm));
                             },
                           ),
                           const SizedBox(width: 14),
                           ValueListenableBuilder<TextEditingValue>(
                             valueListenable: _weightController,
                             builder: (context, value, child) {
-                              final weight = double.tryParse(value.text) ?? 0.0;
+                              final weight = parseUserDouble(value.text) ?? 0.0;
                               final conversionText = isKg 
-                                  ? '${kgToLbs(weight).toStringAsFixed(1)} lbs' 
-                                  : '${lbsToKg(weight).toStringAsFixed(1)} kg';
+                                  ? '${context.fixed(kgToLbs(weight), 1)} lbs'
+                                  : '${context.fixed(lbsToKg(weight), 1)} kg';
                               return _buildMetricField(
                                 context, 
-                                'WEIGHT', 
+                                l10n.editProfileWeight,
                                 _weightController, 
                                 isKg ? 'kg' : 'lbs',
                                 subtitle: weight > 0 ? conversionText : '--',
@@ -227,18 +230,18 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                       ).animate().fadeIn(duration: 350.ms).slideY(begin: 0.08),
   
                       const SizedBox(height: 24),
-                      _sectionLabel(context, 'PERSONAL DETAILS'),
+                      _sectionLabel(context, l10n.editProfilePersonalDetails),
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _buildMetricField(context, 'AGE', _ageController, 'yrs', isInt: true),
+                          _buildMetricField(context, l10n.editProfileAge, _ageController, l10n.editProfileYearsUnit, isInt: true),
                           const SizedBox(width: 14),
                           Expanded(
                             child: BrutalCard(
                               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                               child: Column(
                                 children: [
-                                  Text('GENDER', style: theme.textTheme.labelSmall),
+                                  Text(l10n.editProfileGender, style: theme.textTheme.labelSmall),
                                   const SizedBox(height: 4),
                                   DropdownButtonHideUnderline(
                                     child: DropdownButton<String>(
@@ -254,7 +257,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                       items: _genders.map((String value) {
                                         return DropdownMenuItem<String>(
                                           value: value,
-                                          child: Text(value),
+                                          child: Text(profileValueLabel(l10n, value)),
                                         );
                                       }).toList(),
                                       onChanged: (newValue) {
@@ -272,7 +275,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                       ).animate().fadeIn(duration: 350.ms, delay: 50.ms).slideY(begin: 0.08),
                       const SizedBox(height: 28),
   
-                      _sectionLabel(context, 'PRIMARY GOAL'),
+                      _sectionLabel(context, l10n.editProfilePrimaryGoal),
                       _buildDropdownItem(
                         _selectedGoal,
                         _goals,
@@ -280,7 +283,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                       ),
                       const SizedBox(height: 18),
   
-                      _sectionLabel(context, 'EXPERIENCE LEVEL'),
+                      _sectionLabel(context, l10n.editProfileExperienceLevel),
                       _buildDropdownItem(
                         _selectedExperience,
                         _experiences,
@@ -288,7 +291,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                       ),
                       const SizedBox(height: 18),
   
-                      _sectionLabel(context, 'ACTIVITY LEVEL'),
+                      _sectionLabel(context, l10n.editProfileActivityLevel),
                       _buildDropdownItem(
                         _selectedActivity,
                         _activities,
@@ -297,7 +300,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   
                       const SizedBox(height: 36),
                       PrimaryButton(
-                        text: 'Save changes',
+                        text: l10n.editProfileSaveChanges,
                         isLoading: profileState.isSaving,
                         onPressed: _saveProfile,
                       ),
@@ -308,7 +311,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
           },
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (err, stack) => Center(
-            child: Text('Error: $err', style: theme.textTheme.bodyMedium),
+            child: Text(l10n.editProfileError('$err'), style: theme.textTheme.bodyMedium),
           ),
                 ),
               ),

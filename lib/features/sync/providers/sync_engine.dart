@@ -22,11 +22,19 @@ enum CloudDataStatus { exists, empty, unknown }
 
 /// Thrown when the cloud can't be read, so callers can tell the user instead
 /// of silently carrying on with partial data.
+enum SyncError {
+  /// The cloud couldn't be read (offline, timeout, server error).
+  unreachable,
+
+  /// Deleting cloud data stopped partway.
+  wipeFailed,
+}
+
 class SyncException implements Exception {
-  final String message;
-  SyncException(this.message);
+  final SyncError error;
+  SyncException(this.error);
   @override
-  String toString() => message;
+  String toString() => 'SyncException(${error.name})';
 }
 
 class SyncEngine {
@@ -83,6 +91,7 @@ class SyncEngine {
     SharedPreferences? prefs,
   })  : _auth = auth ?? FirebaseAuth.instance,
         _firestore = firestore ?? FirebaseFirestore.instance,
+        // ignore: prefer_initializing_formals
         _prefs = prefs;
 
   static const _statePrefix = 'sync_state_';
@@ -344,7 +353,7 @@ class SyncEngine {
           : _activitiesRef(uid).where('updated_at', isGreaterThan: cursor! - _cursorOverlapMs);
       snapshot = await query.get(_fromServer).timeout(commitTimeout);
     } catch (e) {
-      throw SyncException("Couldn't reach the cloud. Check your connection and try again.");
+      throw SyncException(SyncError.unreachable);
     }
 
     final db = await LocalDatabase.instance.database;
@@ -423,16 +432,18 @@ class SyncEngine {
       final localAt = local['updated_at'] as int? ?? 0;
       if (local['synced'] == 1 ? remoteAt < localAt : remoteAt <= localAt) return;
     }
+    // Coerce defensively: one malformed field must not fail every sync.
     num? n(String k) => remote[k] is num ? remote[k] as num : null;
+    String str(String k, [String fallback = '']) => remote[k] is String ? remote[k] as String : fallback;
     await LocalDatabase.instance.updateUserProfile({
-      'goal': remote['goal'] as String? ?? '',
-      'experience_level': remote['experience_level'] as String? ?? '',
-      'gender': remote['gender'] as String? ?? '',
+      'goal': str('goal'),
+      'experience_level': str('experience_level'),
+      'gender': str('gender'),
       'age': n('age')?.toInt() ?? 25,
       'height': n('height')?.toDouble() ?? 170.0,
       'weight': n('weight')?.toDouble() ?? 70.0,
-      'activity_level': remote['activity_level'] as String? ?? '',
-      'units_preference': remote['units_preference'] as String? ?? 'km',
+      'activity_level': str('activity_level'),
+      'units_preference': str('units_preference', 'km'),
       'updated_at': remoteAt,
       'synced': 1,
     });
@@ -484,8 +495,7 @@ class SyncEngine {
           await _userRef(uid).delete().timeout(commitTimeout);
         } catch (e) {
           debugPrint('Wipe cloud data failed: $e');
-          throw SyncException(
-              "Couldn't delete all of your cloud data. Check your connection and try again.");
+          throw SyncException(SyncError.wipeFailed);
         }
       });
 }

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:stride/core/database/local_db.dart';
+import 'package:stride/core/utils/formatters.dart';
 import 'package:stride/features/sync/providers/sync_engine.dart';
 
 final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
@@ -42,6 +43,25 @@ Future<void> migrateUnitsToProfile(SharedPreferences prefs) async {
 final isKmProvider = NotifierProvider<PreferencesNotifier, bool>(() {
   return PreferencesNotifier();
 });
+
+/// Speed vs pace. A display choice only (both derive from the same run
+/// data), so it stays on this device and isn't synced.
+class SpeedDisplayNotifier extends Notifier<SpeedDisplay> {
+  static const _key = 'speedDisplay';
+
+  @override
+  SpeedDisplay build() {
+    final saved = ref.read(sharedPreferencesProvider).getString(_key);
+    return SpeedDisplay.values.firstWhere((m) => m.name == saved, orElse: () => SpeedDisplay.speed);
+  }
+
+  void set(SpeedDisplay mode) {
+    state = mode;
+    ref.read(sharedPreferencesProvider).setString(_key, mode.name);
+  }
+}
+
+final speedDisplayProvider = NotifierProvider<SpeedDisplayNotifier, SpeedDisplay>(SpeedDisplayNotifier.new);
 
 class KgNotifier extends Notifier<bool> {
   @override

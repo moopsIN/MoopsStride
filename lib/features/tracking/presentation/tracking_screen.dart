@@ -18,6 +18,7 @@ import 'package:stride/features/tracking/presentation/run_summary_screen.dart';
 import 'package:stride/features/tracking/presentation/hold_to_confirm_button.dart';
 import 'package:stride/core/providers/preferences_provider.dart';
 import 'package:stride/core/utils/formatters.dart';
+import 'package:stride/l10n/l10n.dart';
 import 'package:stride/features/profile/presentation/profile_screen.dart';
 import 'package:stride/features/progress/providers/progress_provider.dart';
 import 'package:stride/features/progress/presentation/progress_screen.dart';
@@ -103,12 +104,11 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: const Text('Very Short Run'),
-        content: const Text(
-            'This run is under 50 m or 30 seconds. It may have been started by accident.'),
+        title: Text(ctx.l10n.trackingShortRunTitle),
+        content: Text(ctx.l10n.trackingShortRunBody),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Discard')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Save Anyway')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(ctx.l10n.trackingDiscard)),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(ctx.l10n.trackingSaveAnyway)),
         ],
       ),
     );
@@ -128,9 +128,13 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
     final state = ref.watch(trackingProvider);
 
     ref.listen<TrackingState>(trackingProvider, (previous, next) {
-      final message = next.errorMessage;
-      if (message != null) {
-        ref.read(trackingProvider.notifier).clearError();
+      final notice = next.notice;
+      if (notice != null) {
+        ref.read(trackingProvider.notifier).clearNotice();
+        final message = switch (notice) {
+          TrackingNotice.runRecovered => context.l10n.noticeRunRecovered,
+          TrackingNotice.locationLost => context.l10n.noticeLocationLost,
+        };
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
       }
     });
@@ -215,7 +219,7 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(_greeting(), style: text.headlineLarge),
+              Text(_greeting(context.l10n), style: text.headlineLarge),
               const SizedBox(height: 6),
               _LevelChip(rewards: ref.watch(rewardsProvider)),
             ],
@@ -247,7 +251,7 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               BrutalPill(
-                text: active ? 'RUNNING' : 'PAUSED',
+                text: active ? context.l10n.trackingRunning : context.l10n.trackingPaused,
                 color: active ? c.go : c.pause,
                 icon: active ? Icons.circle : Icons.pause_rounded,
               ),
@@ -340,7 +344,7 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
                   children: [
                     const Moop(size: 72, mood: MoopMood.sleepy),
                     const SizedBox(height: 8),
-                    Text('finding you…', style: Theme.of(context).textTheme.bodyMedium),
+                    Text(context.l10n.trackingFindingYou, style: Theme.of(context).textTheme.bodyMedium),
                   ],
                 ),
               ),
@@ -366,7 +370,7 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
             color: c.butter,
             icon: Icons.local_fire_department_rounded,
             value: '${progress.currentStreak}',
-            label: progress.currentStreak == 1 ? 'DAY STREAK' : 'DAYS STREAK',
+            label: context.l10n.trackingStreakLabel(progress.currentStreak),
             onTap: openProgress,
           ),
         ),
@@ -375,8 +379,8 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
           child: _InfoBlock(
             color: c.sky,
             icon: Icons.calendar_today_rounded,
-            value: _weekDistance(progress),
-            label: _weekRuns(progress),
+            value: _weekDistance(context, progress),
+            label: context.l10n.trackingWeekRuns(progress.weekRuns),
             onTap: openProgress,
           ),
         ),
@@ -387,7 +391,10 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
   Widget _buildRunStats(BuildContext context, TrackingState state) {
     final c = context.stride;
     final isKm = ref.watch(isKmProvider);
+    final speedMode = ref.watch(speedDisplayProvider);
     final distance = state.distanceKm * (isKm ? 1 : 1 / kmPerMile);
+    final l10n = context.l10n;
+    final unit = speedUnit(speedMode, isKm: isKm).toUpperCase();
     return SizedBox(
       height: 140,
       child: Row(
@@ -397,8 +404,8 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
             flex: 5,
             child: _InfoBlock(
               color: c.sky,
-              value: distance.toStringAsFixed(2),
-              label: isKm ? 'KILOMETRES' : 'MILES',
+              value: context.fixed(distance, 2),
+              label: isKm ? l10n.trackingKilometres : l10n.trackingMiles,
               big: true,
             ),
           ),
@@ -411,8 +418,11 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
                 Expanded(
                   child: _InfoBlock(
                     color: c.blush,
-                    value: formatPace(state.currentSpeed, isKm: isKm),
-                    label: isKm ? 'PACE /KM' : 'PACE /MI',
+                    value: formatSpeedOrPace(state.currentSpeed,
+                        isKm: isKm, mode: speedMode, decimalSeparator: context.decimalSeparator),
+                    label: speedMode == SpeedDisplay.speed
+                        ? l10n.trackingSpeedLabel(unit)
+                        : l10n.trackingPaceLabel(unit),
                     compact: true,
                   ),
                 ),
@@ -421,7 +431,7 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
                   child: _InfoBlock(
                     color: c.sage,
                     value: '${state.currentSteps}',
-                    label: 'STEPS',
+                    label: l10n.trackingSteps,
                     compact: true,
                   ),
                 ),
@@ -440,11 +450,12 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
   Widget _buildControls(BuildContext context, TrackingState state) {
     final c = context.stride;
     final notifier = ref.read(trackingProvider.notifier);
+    final l10n = context.l10n;
 
     switch (state.status) {
       case TrackingStatus.active:
         return _BigButton(
-          label: 'pause',
+          label: l10n.trackingPause,
           icon: Icons.pause_rounded,
           color: c.pause,
           onTap: () {
@@ -466,21 +477,32 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
                   onConfirmed: _finishRun,
                 ),
                 const SizedBox(height: 4),
-                Text('HOLD TO FINISH', style: Theme.of(context).textTheme.labelSmall),
+                // Fixed width so a long translation wraps under the button
+                // instead of squeezing the resume button.
+                SizedBox(
+                  width: 92,
+                  child: Text(
+                    l10n.trackingHoldToFinish,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ),
               ],
             ),
             const SizedBox(width: 14),
             Expanded(
               child: _BigButton(
-                label: 'resume',
+                label: l10n.trackingResume,
                 icon: Icons.play_arrow_rounded,
                 color: c.go,
                 onTap: () async {
                   HapticFeedback.lightImpact();
                   final ok = await notifier.resumeTracking();
                   if (!ok && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                      content: Text('Turn on location and allow access to resume your run.'),
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(l10n.trackingResumeDenied),
                     ));
                   }
                 },
@@ -496,7 +518,7 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
           clipBehavior: Clip.none,
           children: [
             _BigButton(
-              label: 'start run',
+              label: l10n.trackingStart,
               icon: Icons.directions_run_rounded,
               color: c.go,
               onTap: () async {
@@ -505,8 +527,8 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
                 if (ok) {
                   HapticFeedback.mediumImpact();
                 } else if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                    content: Text('Turn on location and allow access to track your run.'),
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(l10n.trackingStartDenied),
                   ));
                 }
               },
@@ -532,23 +554,17 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
 
   // ---------------------------------------------------------------- helpers
 
-  String _weekDistance(ProgressState progress) {
+  String _weekDistance(BuildContext context, ProgressState progress) {
     final isKm = ref.watch(isKmProvider);
     final d = progress.weekDistanceMeters / (isKm ? 1000 : kmPerMile * 1000);
-    return '${d.toStringAsFixed(1)} ${isKm ? 'km' : 'mi'}';
+    return '${context.fixed(d, 1)} ${isKm ? 'km' : 'mi'}';
   }
 
-  String _weekRuns(ProgressState progress) => switch (progress.weekRuns) {
-        0 => 'THIS WEEK',
-        1 => 'THIS WEEK · 1 RUN',
-        final n => 'THIS WEEK · $n RUNS',
-      };
-
-  String _greeting() {
+  String _greeting(AppLocalizations l10n) {
     final hour = DateTime.now().hour;
-    if (hour < 12) return 'good morning';
-    if (hour < 17) return 'good afternoon';
-    return 'good evening';
+    if (hour < 12) return l10n.trackingGoodMorning;
+    if (hour < 17) return l10n.trackingGoodAfternoon;
+    return l10n.trackingGoodEvening;
   }
 }
 
@@ -573,7 +589,7 @@ class _LevelChip extends StatelessWidget {
           const SizedBox(width: 5),
           Flexible(
             child: Text(
-              'LEVEL ${rewards.level} · ${rewards.earned.length}/${BadgeId.values.length} BADGES',
+              context.l10n.trackingLevelChip(rewards.level, rewards.earned.length, BadgeId.values.length),
               style: Theme.of(context).textTheme.labelMedium?.copyWith(color: c.onPastel),
               overflow: TextOverflow.ellipsis,
             ),

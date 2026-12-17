@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tracking_notification_title">O Stride está registrando sua atividade</string>
+    <string name="tracking_notification_text">Toque para voltar à sua corrida ou caminhada.</string>
+    <string name="tracking_channel_name">Rastreamento de localização do Stride</string>
+</resources>

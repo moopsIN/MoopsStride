@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tracking_notification_title">Stride is tracking your activity</string>
+    <string name="tracking_notification_text">Tap to return to your run or walk.</string>
+    <string name="tracking_channel_name">Stride Location Tracking</string>
+</resources>

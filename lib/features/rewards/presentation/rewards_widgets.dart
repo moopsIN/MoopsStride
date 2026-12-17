@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:stride/core/widgets/moop.dart';
 import 'package:stride/features/rewards/domain/badges.dart';
 import 'package:stride/features/rewards/domain/rewards_engine.dart';
+import 'package:stride/features/rewards/presentation/badge_labels.dart';
+import 'package:stride/l10n/l10n.dart';
 import 'package:stride/theme/app_theme.dart';
 import 'package:stride/theme/brutal_card.dart';
 
@@ -20,9 +22,10 @@ import 'package:stride/theme/brutal_card.dart';
 }
 
 /// Badge title as a headline. Headlines are lowercase in this brand, but
-/// numeric titles keep their case ("5K", not "5k").
-String badgeHeadline(BadgeId id) {
-  final title = badgeDef(id).title;
+/// numeric titles keep their case ("5K", not "5k"). Pass [l10n] for the
+/// localized title; without it the English catalogue title is used.
+String badgeHeadline(BadgeId id, [AppLocalizations? l10n]) {
+  final title = l10n != null ? badgeTitle(l10n, id) : badgeDef(id).title;
   return title.contains(RegExp(r'[0-9]')) ? title : title.toLowerCase();
 }
 
@@ -70,6 +73,7 @@ class LevelCard extends StatelessWidget {
     final c = context.stride;
     final text = Theme.of(context).textTheme;
     final r = rewards;
+    final l10n = context.l10n;
     final fraction = r.isMaxLevel || r.xpForLevel == 0 ? 1.0 : r.xpIntoLevel / r.xpForLevel;
     return BrutalCard(
       color: c.butter,
@@ -85,7 +89,7 @@ class LevelCard extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text('level ${r.level}', style: text.headlineMedium?.copyWith(color: c.onPastel))),
+                    Expanded(child: Text(l10n.rewardsLevel(r.level), style: text.headlineMedium?.copyWith(color: c.onPastel))),
                     if (onTap != null) Icon(Icons.arrow_forward_rounded, color: c.onPastel),
                   ],
                 ),
@@ -94,8 +98,8 @@ class LevelCard extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   r.isMaxLevel
-                      ? '${r.xp} XP · MAX LEVEL'
-                      : '${r.xpIntoLevel} / ${r.xpForLevel} XP TO LEVEL ${r.level + 1}',
+                      ? l10n.rewardsMaxLevel(r.xp)
+                      : l10n.rewardsXpToNext(r.xpIntoLevel, r.xpForLevel, r.level + 1),
                   style: text.labelSmall?.copyWith(color: c.onPastel),
                 ),
               ],
@@ -142,7 +146,7 @@ class BadgeTile extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            badgeDef(id).title,
+            badgeTitle(context.l10n, id),
             textAlign: TextAlign.center,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,

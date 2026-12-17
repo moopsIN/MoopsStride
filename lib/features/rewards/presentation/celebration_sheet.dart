@@ -5,9 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:stride/core/widgets/moop.dart';
 import 'package:stride/core/widgets/primary_button.dart';
 import 'package:stride/features/rewards/domain/badges.dart';
+import 'package:stride/features/rewards/presentation/badge_labels.dart';
 import 'package:stride/features/rewards/domain/rewards_engine.dart';
 import 'package:stride/features/rewards/domain/unlocks.dart';
 import 'package:stride/features/rewards/presentation/rewards_widgets.dart';
+import 'package:stride/l10n/l10n.dart';
 import 'package:stride/theme/app_theme.dart';
 
 /// Shows every unlock from one run in a single sheet, one at a time: the
@@ -69,18 +71,18 @@ class _CelebrationSheetState extends State<CelebrationSheet> with SingleTickerPr
     final text = Theme.of(context).textTheme;
     final total = widget.unlocks.count;
     final level = widget.unlocks.newLevel;
+    final l10n = context.l10n;
 
     final String title;
     final String subtitle;
     final Widget art;
     if (_isLevelStep) {
-      title = 'level $level!';
-      subtitle = 'Moop is growing with every run.';
-      art = Moop(size: 130, mood: MoopMood.excited, growth: Levels.growthFor(level!));
+      title = l10n.celebrationLevelTitle(level!);
+      subtitle = l10n.celebrationLevelSubtitle;
+      art = Moop(size: 130, mood: MoopMood.excited, growth: Levels.growthFor(level));
     } else {
-      final def = badgeDef(_badge);
-      title = badgeHeadline(_badge);
-      subtitle = def.description;
+      title = badgeHeadline(_badge, l10n);
+      subtitle = badgeDescription(l10n, _badge);
       art = SizedBox(width: 130, child: BadgeTile(id: _badge, earned: true));
     }
 
@@ -110,7 +112,7 @@ class _CelebrationSheetState extends State<CelebrationSheet> with SingleTickerPr
               children: [
                 Center(
                   child: Text(
-                    _isLevelStep ? 'LEVEL UP' : 'NEW BADGE',
+                    _isLevelStep ? l10n.celebrationLevelUp : l10n.celebrationNewBadge,
                     style: text.labelMedium?.copyWith(letterSpacing: 2),
                   ),
                 ),
@@ -122,11 +124,11 @@ class _CelebrationSheetState extends State<CelebrationSheet> with SingleTickerPr
                 Text(subtitle, style: text.bodyLarge?.copyWith(color: c.inkMuted), textAlign: TextAlign.center),
                 const SizedBox(height: 22),
                 if (total > 1) ...[
-                  Text('${_index + 1} OF $total', style: text.labelSmall, textAlign: TextAlign.center),
+                  Text(l10n.celebrationStepCount(_index + 1, total), style: text.labelSmall, textAlign: TextAlign.center),
                   const SizedBox(height: 10),
                 ],
                 PrimaryButton(
-                  text: _index + 1 < total ? 'Next' : 'Nice!',
+                  text: _index + 1 < total ? l10n.commonNext : l10n.celebrationNice,
                   color: c.butter,
                   onPressed: _next,
                 ),

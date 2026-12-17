@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:stride/theme/notebook_background.dart';
 import 'package:stride/core/widgets/moop.dart';
 import 'package:stride/core/widgets/screen_header.dart';
 import 'package:stride/theme/app_theme.dart';
 import 'package:stride/theme/brutal_card.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:stride/l10n/l10n.dart';
 
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
@@ -22,6 +24,7 @@ class AboutScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.stride;
     final text = Theme.of(context).textTheme;
+    final l10n = context.l10n;
 
     Widget linkCard({required IconData icon, required String label, required Color color, required String url}) {
       return BrutalCard(
@@ -45,7 +48,7 @@ class AboutScreen extends StatelessWidget {
         child: SafeArea(
           child: Column(
             children: [
-              const ScreenHeader(title: 'about'),
+              ScreenHeader(title: l10n.aboutTitle),
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(20, 8, 16, 28),
@@ -62,7 +65,7 @@ class AboutScreen extends StatelessWidget {
                           BrutalPill(text: 'BY MOOPS', color: c.blush),
                           const SizedBox(height: 16),
                           Text(
-                            'A cute, offline-first running tracker. Your runs live on your phone; sign in only if you want them backed up.',
+                            l10n.aboutDescription,
                             style: text.bodyLarge?.copyWith(color: c.onPastel, height: 1.45),
                             textAlign: TextAlign.center,
                           ),
@@ -81,10 +84,10 @@ class AboutScreen extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text('meet Moop', style: text.headlineSmall?.copyWith(color: c.onPastel)),
+                                Text(l10n.aboutMeetMoop, style: text.headlineSmall?.copyWith(color: c.onPastel)),
                                 const SizedBox(height: 2),
                                 Text(
-                                  "The Moops mascot. Soft on the outside, serious underneath. It runs when you run.",
+                                  l10n.aboutMoopDescription,
                                   style: text.bodyMedium?.copyWith(color: c.onPastel),
                                 ),
                               ],
@@ -94,37 +97,44 @@ class AboutScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 22),
-                    Text('LINKS', style: text.labelSmall),
+                    Text(l10n.aboutLinks, style: text.labelSmall),
                     const SizedBox(height: 8),
                     linkCard(
                       icon: Icons.language_rounded,
-                      label: 'Stride project page',
+                      label: l10n.aboutProjectPage,
                       color: c.sky,
                       url: 'https://moops.in/work/stride',
                     ),
                     const SizedBox(height: 8),
                     linkCard(
                       icon: Icons.code_rounded,
-                      label: 'Source on GitHub',
+                      label: l10n.aboutSourceOnGithub,
                       color: c.surface,
                       url: 'https://github.com/moopsIN/MoopsStride',
                     ),
                     const SizedBox(height: 8),
                     linkCard(
                       icon: Icons.privacy_tip_outlined,
-                      label: 'Privacy policy',
+                      label: l10n.aboutPrivacyPolicy,
                       color: c.butter,
                       url: 'https://moops.in/work/stride/privacy-policy',
                     ),
                     const SizedBox(height: 8),
                     linkCard(
                       icon: Icons.delete_outline_rounded,
-                      label: 'Delete your account',
+                      label: l10n.aboutDeleteAccount,
                       color: c.blush,
                       url: 'https://moops.in/work/stride/delete-account',
                     ),
                     const SizedBox(height: 28),
-                    Text('VERSION 1.0.0', textAlign: TextAlign.center, style: text.labelSmall),
+                    FutureBuilder<PackageInfo>(
+                      future: PackageInfo.fromPlatform(),
+                      builder: (context, snap) => Text(
+                        snap.hasData ? l10n.aboutVersion(snap.data!.version) : '',
+                        textAlign: TextAlign.center,
+                        style: text.labelSmall,
+                      ),
+                    ),
                   ],
                 ),
               ),

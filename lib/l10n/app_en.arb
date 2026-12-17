@@ -1,0 +1,609 @@
+{
+  "@@locale": "en",
+  "commonCancel": "Cancel",
+  "commonContinue": "Continue",
+  "commonSave": "Save",
+  "commonTryAgain": "Try again",
+  "commonDelete": "Delete",
+  "commonBack": "Back",
+  "commonNext": "Next",
+  "commonDone": "Done",
+  "noticeRunRecovered": "Your unfinished run was saved. Resume it, or hold to finish.",
+  "noticeLocationLost": "Location permission was lost, so tracking has been paused.",
+  "syncErrorUnreachable": "Couldn't reach the cloud. Check your connection and try again.",
+  "syncErrorWipeFailed": "Couldn't delete all of your cloud data. Check your connection and try again.",
+  "onboardingGetStarted": "Get Started",
+  "onboardingStepOf": "STEP {step} OF {total}",
+  "@onboardingStepOf": {
+    "description": "Uppercase progress pill on each onboarding step.",
+    "placeholders": {
+      "step": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "onboardingGoalTitle": "What is your primary goal?",
+  "onboardingGoalEndurance": "Build Endurance",
+  "onboardingGoalWeightLoss": "Lose Weight",
+  "onboardingGoalFun": "Just for Fun",
+  "onboardingExperienceTitle": "What is your experience level?",
+  "onboardingGenderAgeTitle": "What is your gender & age?",
+  "onboardingAge": "Age",
+  "onboardingYearsUnit": "yrs",
+  "@onboardingYearsUnit": {
+    "description": "Short unit suffix for age in years."
+  },
+  "onboardingAboutYouTitle": "Tell us a bit about yourself",
+  "onboardingDistanceUnits": "Distance Units",
+  "onboardingWeightUnits": "Weight Units",
+  "onboardingHeight": "Height",
+  "@onboardingHeight": {
+    "description": "Body height field label (shown uppercased)."
+  },
+  "onboardingWeight": "Weight",
+  "onboardingBmiLabel": "BODY MASS INDEX",
+  "onboardingBmiUnderweight": "Underweight",
+  "onboardingBmiNormal": "Normal",
+  "onboardingBmiOverweight": "Overweight",
+  "onboardingBmiObese": "Obese",
+  "onboardingActivityTitle": "How active are you normally?",
+  "onboardingLocationTitle": "Can we see your route?",
+  "onboardingLocationDescription": "Stride uses GPS to draw your route and work out your distance and pace while you run. It's only ever used while you're actively tracking a run.",
+  "onboardingLocationGranted": "Location allowed",
+  "onboardingLocationAction": "Allow location access",
+  "onboardingStepsTitle": "Count every step?",
+  "onboardingStepsDescription": "Stride reads your phone's step counter to show steps for the day and for each run. It never knows anything else about what you're doing.",
+  "onboardingStepsGranted": "Steps allowed",
+  "onboardingStepsAction": "Allow step counting",
+  "onboardingNotificationsTitle": "Keep you posted?",
+  "onboardingNotificationsDescription": "While you're tracking a run, Stride shows a persistent notification so you can see it's recording — especially useful with the screen locked.",
+  "onboardingNotificationsGranted": "Notifications allowed",
+  "onboardingNotificationsAction": "Allow notifications",
+  "onboardingPermissionGrantedHint": "You're all set — change this any time in Settings.",
+  "onboardingPermissionSkipHint": "You can skip this and allow it later.",
+  "editProfileTitle": "edit profile",
+  "editProfileUpdated": "Profile updated successfully!",
+  "editProfileUpdateFailed": "Failed to update profile.",
+  "editProfileBodyMetrics": "BODY METRICS",
+  "editProfileHeight": "HEIGHT",
+  "@editProfileHeight": {
+    "description": "Body height field label."
+  },
+  "editProfileWeight": "WEIGHT",
+  "editProfilePersonalDetails": "PERSONAL DETAILS",
+  "editProfileAge": "AGE",
+  "editProfileYearsUnit": "yrs",
+  "@editProfileYearsUnit": {
+    "description": "Short unit suffix for age in years."
+  },
+  "editProfileGender": "GENDER",
+  "editProfilePrimaryGoal": "PRIMARY GOAL",
+  "editProfileExperienceLevel": "EXPERIENCE LEVEL",
+  "editProfileActivityLevel": "ACTIVITY LEVEL",
+  "editProfileSaveChanges": "Save changes",
+  "editProfileError": "Error: {error}",
+  "@editProfileError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "profileOptionEndurance": "Endurance",
+  "profileOptionWeightLoss": "Weight Loss",
+  "@profileOptionWeightLoss": {
+    "description": "Fitness goal."
+  },
+  "profileOptionFun": "Fun",
+  "profileOptionBeginner": "Beginner",
+  "profileOptionIntermediate": "Intermediate",
+  "profileOptionAdvanced": "Advanced",
+  "profileOptionSedentary": "Sedentary",
+  "profileOptionLight": "Lightly Active",
+  "@profileOptionLight": {
+    "description": "Activity level (stored value 'Light')."
+  },
+  "profileOptionActive": "Very Active",
+  "@profileOptionActive": {
+    "description": "Activity level (stored value 'Active')."
+  },
+  "profileOptionMale": "Male",
+  "profileOptionFemale": "Female",
+  "profileOptionOther": "Other",
+  "@profileOptionOther": {
+    "description": "Gender option."
+  },
+  "profileOptionNotSpecified": "Not specified",
+  "authErrorInvalidEmail": "That email address looks invalid.",
+  "authErrorWeakPassword": "Choose a stronger password (at least 6 characters).",
+  "authErrorEmailInUse": "This email is already registered. Check your password, or reset it.",
+  "authErrorTooManyRequests": "Too many attempts. Wait a moment and try again.",
+  "authErrorNetwork": "No connection. Check your network and try again.",
+  "authErrorUserDisabled": "This account has been disabled.",
+  "authErrorDifferentCredential": "This email is already registered with a password. Sign in with email instead.",
+  "authErrorGeneric": "Sign-in didn't work. Please try again.",
+  "authErrorPlatform": "Something went wrong on this device. Please try again.",
+  "@authErrorPlatform": {
+    "description": "Fallback when the OS sign-in integration fails."
+  },
+  "authSignInFailedTitle": "Couldn't Sign In",
+  "authSignInFailedBody": "The email or password is incorrect.\n\nNew to Stride? Create an account for {email}.",
+  "@authSignInFailedBody": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "authForgotPassword": "Forgot password?",
+  "authCreateAccount": "Create Account",
+  "authConfirmPasswordFor": "Confirm the password for {email}.",
+  "@authConfirmPasswordFor": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "authConfirmPasswordLabel": "Confirm password",
+  "authPasswordsDontMatch": "Passwords don't match",
+  "authCreate": "Create",
+  "authAccountCreated": "Account created. Check your inbox to verify your email.",
+  "authEnterEmailFirst": "Enter your email first, then tap Forgot password?",
+  "authResetLinkSent": "If an account exists for {email}, a reset link is on its way.",
+  "@authResetLinkSent": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "authEmailSheetTitle": "continue with email",
+  "@authEmailSheetTitle": {
+    "description": "Lowercase heading of the email sign-in sheet (playful style)."
+  },
+  "authEmailSheetSubtitle": "We'll sign you in, or help you create an account.",
+  "authEmailLabel": "Email",
+  "authPasswordLabel": "Password",
+  "authTagline": "The offline-first running tracker.\nNo account needed to start.",
+  "authStartTracking": "Start tracking now",
+  "authBackUpDivider": "OR BACK UP YOUR RUNS",
+  "@authBackUpDivider": {
+    "description": "Uppercase divider label between guest start and sign-in buttons."
+  },
+  "authContinueWithGoogle": "Continue with Google",
+  "authContinueWithEmail": "Continue with email",
+  "authLocalOnlyNote": "Your runs stay on this device unless you sign in.",
+  "syncPromptSyncFailed": "Sync failed. Please try again.",
+  "syncPromptStartFreshTitle": "Start Fresh?",
+  "syncPromptStartFreshBody": "This will permanently delete all your previous runs and profile data from the cloud. This action cannot be undone.\n\nAre you sure?",
+  "syncPromptDeleteEverything": "Delete Everything",
+  "syncPromptUnreachableTitle": "couldn't reach the cloud",
+  "syncPromptWelcomeTitle": "welcome back!",
+  "syncPromptUnreachableBody": "We couldn't check your account for saved runs. Try again once you're online, or continue and they'll merge in automatically later.",
+  "syncPromptWelcomeBody": "Your profile and past runs are saved to your account. Bring them to this device?",
+  "syncPromptSyncMyRuns": "Sync my runs",
+  "syncPromptContinueWithoutSync": "Continue without syncing",
+  "syncPromptStartFresh": "Start fresh (delete cloud data)",
+  "aboutTitle": "about",
+  "aboutDescription": "A cute, offline-first running tracker. Your runs live on your phone; sign in only if you want them backed up.",
+  "aboutMeetMoop": "meet Moop",
+  "aboutMoopDescription": "The Moops mascot. Soft on the outside, serious underneath. It runs when you run.",
+  "aboutLinks": "LINKS",
+  "aboutProjectPage": "Stride project page",
+  "aboutSourceOnGithub": "Source on GitHub",
+  "aboutPrivacyPolicy": "Privacy policy",
+  "aboutDeleteAccount": "Delete your account",
+  "aboutVersion": "VERSION {version}",
+  "@aboutVersion": {
+    "description": "App version label on the About screen, uppercase.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "1.0.2"
+      }
+    }
+  },
+  "startupErrorTitle": "Stride couldn't start",
+  "startupErrorBody": "Something went wrong while starting up. Please try again.",
+  "profileSyncDone": "Everything is synced.",
+  "profileSyncFailed": "Couldn't sync everything. Check your connection and try again.",
+  "profileFinishRunFirst": "Finish your current run first.",
+  "profileUnsyncedTitle": "Unsynced Data",
+  "profileUnsyncedBody": "Some runs or profile changes haven't been synced to the cloud yet. Logging out will wipe them from this device.\n\nAre you sure you want to logout?",
+  "profileLogoutAnyway": "Logout Anyway",
+  "profileDeleteTitle": "Delete Account?",
+  "profileDeleteBody": "This permanently deletes your account, all your runs and your profile, from the cloud and from this device. This cannot be undone.",
+  "profileDeleteConfirm": "Delete Account",
+  "profileErrorWrongPassword": "Incorrect password.",
+  "profileErrorNoConnection": "No connection. Check your network and try again.",
+  "profileErrorDeleteFailed": "Couldn't delete your account. Please try again.",
+  "profilePasswordTitle": "Confirm Your Password",
+  "profilePasswordLabel": "Password",
+  "profileStatusGuest": "Tracking locally on this device",
+  "profileStatusSynced": "Synced to your account",
+  "profileStatusPending": "{count, plural, =1{1 change waiting to sync} other{{count} changes waiting to sync}}",
+  "@profileStatusPending": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "profileTitle": "settings",
+  "@profileTitle": {
+    "description": "Settings screen heading, lowercase by design"
+  },
+  "profileGuestName": "guest runner",
+  "profileDefaultName": "runner",
+  "profileAboutYou": "ABOUT YOU",
+  "profileEdit": "EDIT",
+  "profileGoal": "Goal",
+  "profileExperience": "Experience",
+  "profileActivity": "Activity",
+  "profileGender": "Gender",
+  "profileAge": "Age",
+  "profileAgeValue": "{age} yrs",
+  "@profileAgeValue": {
+    "description": "Age with a short unit after it, e.g. 29 yrs",
+    "placeholders": {
+      "age": {
+        "type": "int"
+      }
+    }
+  },
+  "profileHeight": "Height",
+  "profileWeight": "Weight",
+  "profileLoadError": "Couldn't load your profile.",
+  "profilePreferences": "PREFERENCES",
+  "profileDistanceTitle": "Distance in kilometres",
+  "profileDistanceKm": "Kilometres (km)",
+  "profileDistanceMiles": "Miles (mi)",
+  "profileWeightTitle": "Weight in kilograms",
+  "profileWeightKg": "Kilograms (kg)",
+  "profileWeightLbs": "Pounds (lbs)",
+  "profileSpeedTitle": "Show speed as",
+  "profileSpeedHint": "How fast you move, e.g. {example}",
+  "@profileSpeedHint": {
+    "description": "Example value is pre-formatted, e.g. 10.0 km/h",
+    "placeholders": {
+      "example": {
+        "type": "String"
+      }
+    }
+  },
+  "profilePaceHintKm": "Time per kilometre, e.g. {example}",
+  "@profilePaceHintKm": {
+    "placeholders": {
+      "example": {
+        "type": "String"
+      }
+    }
+  },
+  "profilePaceHintMi": "Time per mile, e.g. {example}",
+  "@profilePaceHintMi": {
+    "placeholders": {
+      "example": {
+        "type": "String"
+      }
+    }
+  },
+  "profileSpeedOption": "Speed ({unit})",
+  "@profileSpeedOption": {
+    "description": "Segmented button label; keep short",
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "profilePaceOption": "Pace ({unit})",
+  "@profilePaceOption": {
+    "description": "Segmented button label; keep short",
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "profileAppearance": "Appearance",
+  "profileThemeSystemHint": "Matches your device setting",
+  "profileThemeOverrideHint": "Overrides your device setting",
+  "profileThemeSystem": "System",
+  "profileThemeLight": "Light",
+  "profileThemeDark": "Dark",
+  "profileAccount": "ACCOUNT",
+  "profileSyncNow": "Sync now",
+  "profileAbout": "About Stride",
+  "profileSignInBackup": "Sign in to back up runs",
+  "profileSignOut": "Sign out",
+  "profileDeleteAccount": "Delete account",
+  "trackingShortRunTitle": "Very Short Run",
+  "trackingShortRunBody": "This run is under 50 m or 30 seconds. It may have been started by accident.",
+  "trackingDiscard": "Discard",
+  "trackingSaveAnyway": "Save Anyway",
+  "trackingRunning": "RUNNING",
+  "trackingPaused": "PAUSED",
+  "trackingFindingYou": "finding you…",
+  "trackingStreakLabel": "{count, plural, =1{DAY STREAK} other{DAYS STREAK}}",
+  "@trackingStreakLabel": {
+    "description": "Small uppercase label under the current streak count",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "trackingWeekRuns": "{count, plural, =0{THIS WEEK} =1{THIS WEEK · 1 RUN} other{THIS WEEK · {count} RUNS}}",
+  "@trackingWeekRuns": {
+    "description": "Small uppercase label under this week's distance",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "trackingKilometres": "KILOMETRES",
+  "trackingMiles": "MILES",
+  "trackingSpeedLabel": "SPEED {unit}",
+  "@trackingSpeedLabel": {
+    "description": "Small live-run tile label; unit like KM/H",
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingPaceLabel": "PACE {unit}",
+  "@trackingPaceLabel": {
+    "description": "Small live-run tile label; unit like /KM",
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "trackingSteps": "STEPS",
+  "trackingPause": "pause",
+  "trackingResume": "resume",
+  "trackingStart": "start run",
+  "@trackingStart": {
+    "description": "Main button that starts a run, lowercase by design"
+  },
+  "trackingHoldToFinish": "HOLD TO FINISH",
+  "trackingResumeDenied": "Turn on location and allow access to resume your run.",
+  "trackingStartDenied": "Turn on location and allow access to track your run.",
+  "trackingGoodMorning": "good morning",
+  "trackingGoodAfternoon": "good afternoon",
+  "trackingGoodEvening": "good evening",
+  "trackingLevelChip": "LEVEL {level} · {earned}/{total} BADGES",
+  "@trackingLevelChip": {
+    "placeholders": {
+      "level": {
+        "type": "int"
+      },
+      "earned": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "progressTitle": "progress",
+  "progressEmptyTitle": "no runs yet",
+  "progressEmptySubtitle": "Moop is napping until your first run.\nTap start on the home screen.",
+  "progressTotalDistance": "TOTAL {unit}",
+  "@progressTotalDistance": {
+    "description": "Stat tile label; unit is KM or MI.",
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "progressRuns": "RUNS",
+  "progressStreak": "STREAK",
+  "progressLongestRun": "LONGEST RUN",
+  "progressFastest5k": "FASTEST 5K",
+  "progressRecentRuns": "RECENT RUNS ({unit})",
+  "@progressRecentRuns": {
+    "description": "Chart heading; unit is KM or MI.",
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "progressHistory": "HISTORY",
+  "summaryShareFooter": "tracked with stride · by moops",
+  "@summaryShareFooter": {
+    "description": "Footer on the shared run image. 'stride' and 'by moops' are the brand name in lowercase; do not translate them."
+  },
+  "summaryNoRoute": "no route recorded",
+  "summaryTypeRun": "RUN",
+  "@summaryTypeRun": {
+    "description": "Activity type label above the distance."
+  },
+  "summaryTypeWalk": "WALK",
+  "@summaryTypeWalk": {
+    "description": "Activity type label above the distance."
+  },
+  "summaryTime": "TIME",
+  "summaryAvgSpeed": "AVG SPEED {unit}",
+  "@summaryAvgSpeed": {
+    "description": "Stat tile label; unit is e.g. KM/H or MPH.",
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "summaryAvgPace": "AVG PACE {unit}",
+  "@summaryAvgPace": {
+    "description": "Stat tile label for time per distance; unit is /KM or /MI.",
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "summaryCalories": "CALORIES",
+  "summarySteps": "STEPS",
+  "summaryDone": "done",
+  "@summaryDone": {
+    "description": "Lowercase button that closes the run summary."
+  },
+  "summaryShareText": "Check out my run on Stride by Moops!",
+  "summaryShareFailed": "Failed to share run.",
+  "summaryRunDeleted": "Run deleted",
+  "summaryUndo": "UNDO",
+  "summaryRestoreFailed": "Couldn't restore that run.",
+  "badgeScreenTitle": "badges",
+  "badgeEarnedCount": "EARNED · {earned} OF {total}",
+  "@badgeEarnedCount": {
+    "placeholders": {
+      "earned": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "badgeNoneEarned": "Finish a run to earn your first badge.",
+  "badgeStillToEarn": "STILL TO EARN",
+  "badgeEarnedOn": "EARNED {date}",
+  "@badgeEarnedOn": {
+    "description": "Shown uppercased under an earned badge; date is a formatted date.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "badgeHintFirstRun": "Finish any run",
+  "badgeHintBestRun": "Best run {current} / {target} km",
+  "@badgeHintBestRun": {
+    "description": "Progress toward a single-run distance badge; values are pre-formatted km.",
+    "placeholders": {
+      "current": {
+        "type": "String"
+      },
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "badgeHintTotal": "{current} / {target} km",
+  "@badgeHintTotal": {
+    "description": "Progress toward a lifetime distance badge; values are pre-formatted km.",
+    "placeholders": {
+      "current": {
+        "type": "String"
+      },
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "badgeHintStreak": "{target, plural, =1{Current streak {current} / 1 day} other{Current streak {current} / {target} days}}",
+  "@badgeHintStreak": {
+    "description": "Progress toward a streak badge, in days.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "target": {
+        "type": "int"
+      }
+    }
+  },
+  "badgeHintEarlyBird": "Start before 7 am",
+  "badgeHintNightOwl": "Start after 9 pm",
+  "badgeHintWeekend": "Run Saturday and Sunday",
+  "badgeTitleFirstStride": "First stride",
+  "badgeTitleRun5k": "5K",
+  "badgeTitleRun10k": "10K",
+  "badgeTitleRunHalf": "Half marathon",
+  "badgeTitleTotal10": "10 km club",
+  "badgeTitleTotal50": "50 km club",
+  "badgeTitleTotal100": "Century",
+  "badgeTitleTotal250": "250 km club",
+  "badgeTitleStreak3": "Hat trick",
+  "badgeTitleStreak7": "On a roll",
+  "badgeTitleStreak30": "Unstoppable",
+  "badgeTitleEarlyBird": "Early bird",
+  "badgeTitleNightOwl": "Night owl",
+  "badgeTitleWeekendWarrior": "Weekend warrior",
+  "badgeDescFirstStride": "Finish your first run.",
+  "badgeDescRun5k": "Run 5 km in one go.",
+  "badgeDescRun10k": "Run 10 km in one go.",
+  "badgeDescRunHalf": "Run 21.1 km in one go.",
+  "badgeDescTotal10": "Run 10 km in total.",
+  "badgeDescTotal50": "Run 50 km in total.",
+  "badgeDescTotal100": "Run 100 km in total.",
+  "badgeDescTotal250": "Run 250 km in total.",
+  "badgeDescStreak3": "Run 3 days in a row.",
+  "badgeDescStreak7": "Run 7 days in a row.",
+  "badgeDescStreak30": "Run 30 days in a row.",
+  "badgeDescEarlyBird": "Start a run of 1 km+ before 7 am.",
+  "badgeDescNightOwl": "Start a run of 1 km+ after 9 pm.",
+  "badgeDescWeekendWarrior": "Run 1 km+ on both Saturday and Sunday of one weekend.",
+  "celebrationLevelTitle": "level {level}!",
+  "@celebrationLevelTitle": {
+    "placeholders": {
+      "level": {
+        "type": "int"
+      }
+    }
+  },
+  "celebrationLevelSubtitle": "Moop is growing with every run.",
+  "celebrationLevelUp": "LEVEL UP",
+  "celebrationNewBadge": "NEW BADGE",
+  "celebrationStepCount": "{current} OF {total}",
+  "@celebrationStepCount": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "celebrationNice": "Nice!",
+  "rewardsLevel": "level {level}",
+  "@rewardsLevel": {
+    "placeholders": {
+      "level": {
+        "type": "int"
+      }
+    }
+  },
+  "rewardsMaxLevel": "{xp} XP · MAX LEVEL",
+  "@rewardsMaxLevel": {
+    "placeholders": {
+      "xp": {
+        "type": "int"
+      }
+    }
+  },
+  "rewardsXpToNext": "{current} / {needed} XP TO LEVEL {next}",
+  "@rewardsXpToNext": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "needed": {
+        "type": "int"
+      },
+      "next": {
+        "type": "int"
+      }
+    }
+  }
+}
