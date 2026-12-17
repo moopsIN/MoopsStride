@@ -125,17 +125,6 @@ flutter test
   STRIDE_SHOTS=/tmp/shots flutter test test/screens
   ```
 
-### Store screenshots
-
-With one Android phone connected over USB:
-
-```bash
-python3 tool/store_screenshots.py            # all frames, all languages
-python3 tool/store_screenshots.py --only 04_live_run
-```
-
-This stages the app with made-up runs and captures real device frames at 1080x1920 into `screenshots/play-store/<language>/`. The phone's display and screen settings are restored and the test build is uninstalled afterwards.
-
 ## Project layout
 
 ```
@@ -148,8 +137,6 @@ assets/
   brand/       Moop SVG (used in this README)
   fonts/       Fraunces, Geist, Geist Mono (+ OFL licences)
 test/          unit, translation and screen tests (helpers/ has the harness)
-integration_test/  on-device store screenshot staging
-tool/          store screenshot capture script
 ```
 
 ## License
