@@ -253,7 +253,11 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               BrutalPill(
-                text: active ? context.l10n.trackingRunning : context.l10n.trackingPaused,
+                text: active
+                    ? context.l10n.trackingRunning
+                    : state.autoPaused
+                        ? context.l10n.trackingAutoPaused
+                        : context.l10n.trackingPaused,
                 color: active ? c.go : c.pause,
                 icon: active ? Icons.circle : Icons.pause_rounded,
               ),
@@ -447,7 +451,8 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
   // -------------------------------------------------------------- controls
 
   /// Idle: START. Running: only PAUSE, so nothing destructive is one tap
-  /// away. Paused: hold-to-finish next to RESUME.
+  /// away. Paused: hold-to-finish next to RESUME. Auto-paused: hold-to-finish
+  /// next to PAUSE, which makes the pause the user's own; moving resumes.
   Widget _buildControls(BuildContext context, TrackingState state) {
     final c = context.stride;
     final notifier = ref.read(trackingProvider.notifier);
@@ -465,33 +470,53 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
           },
         );
       case TrackingStatus.paused:
+        final finish = Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            HoldToConfirmButton(
+              icon: Icons.stop_rounded,
+              color: c.stop,
+              iconColor: textOn(c.stop),
+              size: 62,
+              onConfirmed: _finishRun,
+            ),
+            const SizedBox(height: 4),
+            // Fixed width so a long translation wraps under the button
+            // instead of squeezing the resume button.
+            SizedBox(
+              width: 92,
+              child: Text(
+                l10n.trackingHoldToFinish,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+            ),
+          ],
+        );
+        if (state.autoPaused) {
+          return Row(
+            children: [
+              finish,
+              const SizedBox(width: 14),
+              Expanded(
+                child: _BigButton(
+                  label: l10n.trackingPause,
+                  icon: Icons.pause_rounded,
+                  color: c.pause,
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    notifier.pauseTracking();
+                  },
+                ),
+              ),
+            ],
+          );
+        }
         return Row(
           children: [
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                HoldToConfirmButton(
-                  icon: Icons.stop_rounded,
-                  color: c.stop,
-                  iconColor: textOn(c.stop),
-                  size: 62,
-                  onConfirmed: _finishRun,
-                ),
-                const SizedBox(height: 4),
-                // Fixed width so a long translation wraps under the button
-                // instead of squeezing the resume button.
-                SizedBox(
-                  width: 92,
-                  child: Text(
-                    l10n.trackingHoldToFinish,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                ),
-              ],
-            ),
+            finish,
             const SizedBox(width: 14),
             Expanded(
               child: _BigButton(

@@ -750,5 +750,140 @@
         "type": "String"
       }
     }
+  },
+  "trackingAutoPaused": "AUTO-PAUSED",
+  "@trackingAutoPaused": {
+    "description": "Live run header when the run paused itself because the runner stopped moving."
+  },
+  "notificationPaused": "Paused",
+  "@notificationPaused": {
+    "description": "Start of the tracking notification text while paused, e.g. 'Paused · 18:15 · 3.05 km'."
+  },
+  "notificationAutoPaused": "Auto-paused",
+  "profileSpokenUpdatesTitle": "Spoken updates",
+  "profileSpokenUpdatesSubtitle": "A voice at each km or mile and at the finish",
+  "profileAutoPauseTitle": "Auto-pause",
+  "profileAutoPauseSubtitle": "Pauses when you stop, resumes when you go",
+  "speechSplitKm": "{count, plural, =1{1 kilometre.} other{{count} kilometres.}}",
+  "@speechSplitKm": {
+    "description": "Spoken aloud by text-to-speech during a run.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "speechSplitMi": "{count, plural, =1{1 mile.} other{{count} miles.}}",
+  "@speechSplitMi": {
+    "description": "Spoken aloud by text-to-speech during a run.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "speechTime": "Time {duration}.",
+  "@speechTime": {
+    "description": "Spoken; duration like '11 minutes 4'.",
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "speechPaceKm": "Pace {duration} per kilometre.",
+  "@speechPaceKm": {
+    "description": "Spoken; duration like '5 minutes 32'.",
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "speechPaceMi": "Pace {duration} per mile.",
+  "@speechPaceMi": {
+    "description": "Spoken; duration like '8 minutes 50'.",
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "speechSpeedKm": "Speed {value} kilometres per hour.",
+  "@speechSpeedKm": {
+    "description": "Spoken; value like '10.8' in the locale's number style.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "speechSpeedMi": "Speed {value} miles per hour.",
+  "@speechSpeedMi": {
+    "description": "Spoken; value like '6.7' in the locale's number style.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "speechHours": "{count, plural, =1{1 hour} other{{count} hours}}",
+  "@speechHours": {
+    "description": "Spoken aloud by text-to-speech during a run.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "speechMinutes": "{count, plural, =1{1 minute} other{{count} minutes}}",
+  "@speechMinutes": {
+    "description": "Spoken aloud by text-to-speech during a run.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "speechSeconds": "{count, plural, =1{1 second} other{{count} seconds}}",
+  "@speechSeconds": {
+    "description": "Spoken aloud by text-to-speech during a run.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "speechFinishedKm": "Finished. {distance} kilometres in {duration}.",
+  "@speechFinishedKm": {
+    "description": "Spoken at the finish; distance like '5.23'.",
+    "placeholders": {
+      "distance": {
+        "type": "String"
+      },
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "speechFinishedMi": "Finished. {distance} miles in {duration}.",
+  "@speechFinishedMi": {
+    "description": "Spoken at the finish; distance like '3.25'.",
+    "placeholders": {
+      "distance": {
+        "type": "String"
+      },
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "speechPaused": "Paused.",
+  "@speechPaused": {
+    "description": "Spoken aloud by text-to-speech during a run."
+  },
+  "speechResumed": "Resumed.",
+  "@speechResumed": {
+    "description": "Spoken aloud by text-to-speech during a run."
   }
 }

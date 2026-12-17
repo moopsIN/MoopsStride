@@ -107,6 +107,28 @@ void main() {
       await disposeScreen(tester);
     });
 
+    testWidgets('auto-paused run fits a small 320 px phone ($tag)', (tester) async {
+      await pumpScreen(
+        tester,
+        const TrackingScreen(),
+        locale: locale,
+        size: const Size(320, 640),
+        tracking: TrackingState(
+          status: TrackingStatus.paused,
+          autoPaused: true,
+          currentLocation: const LatLng(22.72, 75.86),
+          distanceMeters: 4210,
+          durationSeconds: 1537,
+          currentSteps: 5012,
+        ),
+      );
+      await settleFrames(tester);
+      await screenshot(tester, 'auto_paused_$tag');
+      expect(find.byIcon(Icons.pause_rounded), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await disposeScreen(tester);
+    });
+
     testWidgets('live run fits a small 320 px phone ($tag)', (tester) async {
       await pumpScreen(
         tester,

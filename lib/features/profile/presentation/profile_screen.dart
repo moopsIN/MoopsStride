@@ -335,6 +335,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             value: isKg,
                             onChanged: (v) => ref.read(isKgProvider.notifier).setKg(v),
                           ),
+                          _SwitchRow(
+                            title: l10n.profileSpokenUpdatesTitle,
+                            subtitle: l10n.profileSpokenUpdatesSubtitle,
+                            value: ref.watch(spokenUpdatesProvider),
+                            onChanged: (v) => ref.read(spokenUpdatesProvider.notifier).set(v),
+                          ),
+                          _SwitchRow(
+                            title: l10n.profileAutoPauseTitle,
+                            subtitle: l10n.profileAutoPauseSubtitle,
+                            value: ref.watch(autoPauseProvider),
+                            onChanged: (v) => ref.read(autoPauseProvider.notifier).set(v),
+                          ),
                           _SpeedRow(
                             mode: ref.watch(speedDisplayProvider),
                             isKm: isKm,

@@ -20,6 +20,8 @@ import com.google.android.gms.tasks.CancellationTokenSource
 class StrideLocationPlugin : FlutterPlugin, MethodCallHandler, EventChannel.StreamHandler {
     private lateinit var methodChannel: MethodChannel
     private lateinit var eventChannel: EventChannel
+    private lateinit var speechChannel: MethodChannel
+    private var speech: StrideSpeech? = null
     private var context: Context? = null
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
@@ -30,6 +32,11 @@ class StrideLocationPlugin : FlutterPlugin, MethodCallHandler, EventChannel.Stre
 
         eventChannel = EventChannel(flutterPluginBinding.binaryMessenger, "stride/location/events")
         eventChannel.setStreamHandler(this)
+
+        val strideSpeech = StrideSpeech(flutterPluginBinding.applicationContext)
+        speech = strideSpeech
+        speechChannel = MethodChannel(flutterPluginBinding.binaryMessenger, "stride/speech")
+        speechChannel.setMethodCallHandler(strideSpeech)
     }
 
     override fun onMethodCall(call: MethodCall, result: Result) {
@@ -48,6 +55,12 @@ class StrideLocationPlugin : FlutterPlugin, MethodCallHandler, EventChannel.Stre
             "stop" -> {
                 val intent = Intent(context, StrideLocationService::class.java)
                 context?.stopService(intent)
+                result.success(true)
+            }
+            "updateNotification" -> {
+                // Live stats, formatted and localized in Dart. Ignored if the
+                // service isn't running (e.g. a late update after stop).
+                StrideLocationService.instance?.updateText(call.arguments as? String)
                 result.success(true)
             }
             "isIgnoringBatteryOptimizations" -> {
@@ -111,6 +124,9 @@ class StrideLocationPlugin : FlutterPlugin, MethodCallHandler, EventChannel.Stre
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         methodChannel.setMethodCallHandler(null)
         eventChannel.setStreamHandler(null)
+        speechChannel.setMethodCallHandler(null)
+        speech?.shutdown()
+        speech = null
         context = null
     }
 }

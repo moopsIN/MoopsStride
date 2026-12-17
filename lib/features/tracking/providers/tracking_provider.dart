@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:clock/clock.dart';
 import 'dart:io';
+import 'dart:ui' show Locale, PlatformDispatcher;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +16,9 @@ import 'package:stride/features/tracking/models/split.dart';
 import 'package:stride/features/tracking/models/route_recorder.dart';
 import 'package:stride/features/tracking/models/run_samples.dart';
 import 'package:stride/features/tracking/data/run_checkpoint.dart';
+import 'package:stride/features/tracking/data/speech_service.dart';
+import 'package:stride/features/tracking/domain/auto_pause.dart';
+import 'package:stride/features/tracking/domain/run_announcer.dart';
 import 'package:stride/core/providers/preferences_provider.dart';
 import 'package:stride/core/utils/formatters.dart';
 import 'package:stride/features/sync/providers/sync_engine.dart';
@@ -37,6 +41,10 @@ class TrackingState {
   final double speedKmH;
   final double caloriesEstimate;
 
+  /// Paused by auto-pause (the runner stopped), not by the user. Only with
+  /// [TrackingStatus.paused].
+  final bool autoPaused;
+
   TrackingState({
     this.status = TrackingStatus.notStarted,
     this.routePoints = const [],
@@ -48,6 +56,7 @@ class TrackingState {
     this.notice,
     this.speedKmH = 0.0,
     this.caloriesEstimate = 0.0,
+    this.autoPaused = false,
   });
 
   TrackingState copyWith({
@@ -62,6 +71,7 @@ class TrackingState {
     bool clearNotice = false,
     double? speedKmH,
     double? caloriesEstimate,
+    bool? autoPaused,
   }) {
     return TrackingState(
       status: status ?? this.status,
@@ -74,6 +84,7 @@ class TrackingState {
       notice: clearNotice ? null : (notice ?? this.notice),
       speedKmH: speedKmH ?? this.speedKmH,
       caloriesEstimate: caloriesEstimate ?? this.caloriesEstimate,
+      autoPaused: autoPaused ?? this.autoPaused,
     );
   }
 
@@ -131,6 +142,14 @@ class TrackingNotifier extends Notifier<TrackingState> {
   // from the latest usable fix since the last (re)start.
   SampleRecorder _samples = SampleRecorder();
   double? _lastAltitude;
+
+  final AutoPauseDetector _autoPause = AutoPauseDetector();
+
+  /// Notification wording in the app language, and spoken wording in the
+  /// voice's language (English if the app language's voice is missing;
+  /// null until a voice is ready, or if there's none).
+  RunAnnouncer _text = RunAnnouncer.forLocale(const Locale('en'));
+  RunAnnouncer? _speechText;
 
   /// False for a run restored from a checkpoint written before samples
   /// existed: a breakdown of only its tail would mislead, so it's saved
@@ -263,6 +282,8 @@ class TrackingNotifier extends Notifier<TrackingState> {
     _samples = samples == null ? SampleRecorder() : SampleRecorder.from(samples);
     _sampling = samples != null;
     _lastAltitude = null;
+    _autoPause.watchForStop(armed: false);
+    _prepareRunAnnouncer();
 
     state = state.copyWith(
       status: TrackingStatus.paused,
@@ -316,7 +337,12 @@ class TrackingNotifier extends Notifier<TrackingState> {
     if (!await locService.startService()) return false;
 
     _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
-      if (state.status == TrackingStatus.active) _tickDuration();
+      if (state.status == TrackingStatus.active) {
+        _tickDuration();
+        _checkAutoPause();
+      } else if (state.status == TrackingStatus.paused && state.autoPaused) {
+        if (_autoPause.onPausedSteps(now: clock.now(), steps: _lastRawSteps)) _autoResume();
+      }
     });
     _speedTimer ??= Timer.periodic(const Duration(seconds: 10), (_) {
       if (state.status == TrackingStatus.active) {
@@ -327,7 +353,10 @@ class TrackingNotifier extends Notifier<TrackingState> {
     // Created after the speed timer, so on shared ticks the sample sees
     // that tick's calories.
     _sampleTimer ??= Timer.periodic(const Duration(seconds: RunSamples.intervalSeconds), (_) {
-      if (state.status == TrackingStatus.active) _recordSample();
+      if (state.status == TrackingStatus.active) {
+        _recordSample();
+        _updateNotification();
+      }
     });
     _positionSubscription ??= locService.getPositionStream().listen(_onFix, onError: (e) {
       debugPrint("Position stream error: $e");
@@ -351,10 +380,16 @@ class TrackingNotifier extends Notifier<TrackingState> {
   }
 
   void _onFix(LocationFix fix) {
-    if (state.status != TrackingStatus.active) return;
     // Garbage from the platform (NaN, out of range) never reaches the route.
     final lat = fix.latitude, lng = fix.longitude;
     if (!lat.isFinite || !lng.isFinite || lat.abs() > 90 || lng.abs() > 180) return;
+    // While auto-paused, fixes only decide whether the runner is moving
+    // again. The fix that resumes the run then counts from the pause point.
+    if (state.status == TrackingStatus.paused && state.autoPaused) {
+      if (!_autoPause.onPausedFix(now: clock.now(), point: LatLng(lat, lng), accuracy: fix.accuracy)) return;
+      _autoResume();
+    }
+    if (state.status != TrackingStatus.active) return;
     // Altitude from any fix accurate enough for the route, even one the
     // route skips as too close (standing on a hill still has a height).
     final accuracy = fix.accuracy;
@@ -371,10 +406,78 @@ class TrackingNotifier extends Notifier<TrackingState> {
       distanceMeters: _route.distanceMeters,
     );
 
-    // A buzz at each km/mi lets runners keep count without looking.
-    if (_splits.update(state.distanceMeters, _currentElapsed().inSeconds)) {
+    // A buzz (and a voice) at each km/mi lets runners keep count without looking.
+    final elapsed = _currentElapsed().inSeconds;
+    if (_splits.update(state.distanceMeters, elapsed)) {
       HapticFeedback.heavyImpact();
+      final split = _splits.splits.last;
+      _say((t) => t.split(
+            number: _splits.splits.length,
+            elapsedSeconds: elapsed,
+            splitSpeedKmH: split.durationSeconds > 0 ? split.distanceMeters / split.durationSeconds * 3.6 : 0,
+            isKm: _splits.unitMeters == 1000,
+            mode: ref.read(speedDisplayProvider),
+          ));
     }
+  }
+
+  // ------------------------------------------------ live text and speech
+
+  /// Readies wording and a voice for this run. The voice loads in the
+  /// background; until it's ready, updates are simply not spoken.
+  void _prepareRunAnnouncer() {
+    final locale = ref.read(appLocaleProvider);
+    _text = RunAnnouncer.forLocale(locale);
+    _speechText = null;
+    ref.read(speechServiceProvider).prepare(locale.languageCode).then((tag) {
+      if (!ref.mounted || tag == null) return;
+      _speechText = tag == locale.languageCode ? _text : RunAnnouncer.forLocale(const Locale('en'));
+    });
+  }
+
+  /// Speaks [phrase] if spoken updates are on (checked each time, so the
+  /// switch works mid-run) and a voice is ready.
+  void _say(String Function(RunAnnouncer t) phrase) {
+    final text = _speechText;
+    if (text == null || !ref.read(spokenUpdatesProvider)) return;
+    ref.read(speechServiceProvider).speak(phrase(text));
+  }
+
+  /// Live stats in the tracking notification: every 5 s while running,
+  /// frozen with "Paused" while paused.
+  void _updateNotification() {
+    if (!_inRun) return;
+    final paused = state.status == TrackingStatus.paused;
+    ref.read(locationServiceProvider).updateNotification(_text.notification(
+          durationSeconds: _currentElapsed().inSeconds,
+          distanceMeters: _route.distanceMeters,
+          speedKmH: state.speedKmH,
+          isKm: ref.read(isKmProvider),
+          mode: ref.read(speedDisplayProvider),
+          paused: paused && !state.autoPaused,
+          autoPaused: paused && state.autoPaused,
+        ));
+  }
+
+  // ---------------------------------------------------------- auto-pause
+
+  void _checkAutoPause() {
+    if (!ref.read(autoPauseProvider)) return;
+    if (_autoPause.shouldPause(now: clock.now(), distanceMeters: _route.distanceMeters, steps: _lastRawSteps)) {
+      _pause(auto: true);
+      _autoPause.watchForResume(_route.points.isEmpty ? null : _route.points.last);
+      _say((t) => t.paused);
+    }
+  }
+
+  /// Unlike a manual resume, keeps the distance from the pause point: the
+  /// runner never deliberately stopped.
+  void _autoResume() {
+    _lastResumedAt = clock.now();
+    state = state.copyWith(status: TrackingStatus.active, autoPaused: false);
+    _autoPause.watchForStop(armed: true);
+    _say((t) => t.resumed);
+    _updateNotification();
   }
 
   Future<bool> startTracking() async {
@@ -388,8 +491,10 @@ class TrackingNotifier extends Notifier<TrackingState> {
       _samples = SampleRecorder();
       _sampling = true;
       _lastAltitude = null;
+      _autoPause.watchForStop(armed: false);
 
       if (!await _startSensors()) return false;
+      _prepareRunAnnouncer();
 
       final now = clock.now();
       _lastResumedAt = now;
@@ -402,9 +507,11 @@ class TrackingNotifier extends Notifier<TrackingState> {
         currentSteps: 0,
         speedKmH: 0,
         caloriesEstimate: 0,
+        autoPaused: false,
       );
       _recordSample();
       _saveCheckpoint();
+      _updateNotification();
       return true;
     } catch (e, st) {
       debugPrint("startTracking error: $e\n$st");
@@ -412,7 +519,18 @@ class TrackingNotifier extends Notifier<TrackingState> {
     }
   }
 
+  /// A manual pause. During an auto-pause it makes the pause the user's
+  /// own, so it's never auto-resumed.
   void pauseTracking() {
+    if (state.status == TrackingStatus.paused && state.autoPaused) {
+      state = state.copyWith(autoPaused: false);
+      _updateNotification();
+      return;
+    }
+    _pause(auto: false);
+  }
+
+  void _pause({required bool auto}) {
     final wasActive = state.status == TrackingStatus.active;
     if (_lastResumedAt != null) {
       _accumulatedDuration += clock.now().difference(_lastResumedAt!);
@@ -420,8 +538,13 @@ class TrackingNotifier extends Notifier<TrackingState> {
     }
     // Close the stretch at the exact pause point.
     if (wasActive) _recordSample();
-    state = state.copyWith(status: TrackingStatus.paused, durationSeconds: _accumulatedDuration.inSeconds);
+    state = state.copyWith(
+      status: TrackingStatus.paused,
+      durationSeconds: _accumulatedDuration.inSeconds,
+      autoPaused: auto,
+    );
     _saveCheckpoint();
+    _updateNotification();
   }
 
   void clearNotice() {
@@ -439,12 +562,18 @@ class TrackingNotifier extends Notifier<TrackingState> {
         return false;
       }
     }
-    // Distance covered while paused isn't part of the run.
-    _route.markGap();
-    _samples.markGap();
-    _lastAltitude = null;
+    final wasAuto = state.status == TrackingStatus.paused && state.autoPaused;
+    if (!wasAuto) {
+      // Distance covered while paused isn't part of the run. After an
+      // auto-pause the runner never meant to stop, so it carries on.
+      _route.markGap();
+      _samples.markGap();
+      _lastAltitude = null;
+    }
     _lastResumedAt = clock.now();
-    state = state.copyWith(status: TrackingStatus.active);
+    _autoPause.watchForStop(armed: wasAuto);
+    state = state.copyWith(status: TrackingStatus.active, autoPaused: false);
+    _updateNotification();
     return true;
   }
 
@@ -478,7 +607,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
     final avgSpeedKmH = duration > 0 ? (distance / 1000) / (duration / 3600) : 0.0;
     final samples = _sampling ? _samples.snapshot : null;
 
-    return ActivityModel(
+    final run = ActivityModel(
       id: const Uuid().v4(),
       type: avgSpeedKmH > 0 && avgSpeedKmH < walkMaxAvgSpeedKmH ? 'walk' : 'run',
       startTime: startTime,
@@ -496,6 +625,15 @@ class TrackingNotifier extends Notifier<TrackingState> {
       elevationGainMeters: samples?.elevationGain,
       synced: false,
     );
+    if (!isTooShort(run)) {
+      _say((t) => t.finish(
+            distanceMeters: distance,
+            durationSeconds: duration,
+            isKm: _splits.unitMeters == 1000,
+            mode: ref.read(speedDisplayProvider),
+          ));
+    }
+    return run;
   }
 
   Future<void> saveActivity(ActivityModel activity) async {
@@ -522,6 +660,10 @@ class TrackingNotifier extends Notifier<TrackingState> {
 }
 
 final runCheckpointStoreProvider = Provider<RunCheckpointStore>((ref) => RunCheckpointStore());
+
+/// The language the app speaks and writes notifications in: the phone's,
+/// if the app has it. Overridden in tests.
+final appLocaleProvider = Provider<Locale>((ref) => appLocaleFor(PlatformDispatcher.instance.locale));
 
 final trackingProvider = NotifierProvider<TrackingNotifier, TrackingState>(() {
   return TrackingNotifier();

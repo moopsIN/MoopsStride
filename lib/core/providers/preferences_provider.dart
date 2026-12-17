@@ -79,3 +79,25 @@ class KgNotifier extends Notifier<bool> {
 final isKgProvider = NotifierProvider<KgNotifier, bool>(() {
   return KgNotifier();
 });
+
+/// A device-only on/off preference stored under [key].
+class DeviceSwitchNotifier extends Notifier<bool> {
+  final String key;
+  final bool fallback;
+  DeviceSwitchNotifier(this.key, {required this.fallback});
+
+  @override
+  bool build() => ref.read(sharedPreferencesProvider).getBool(key) ?? fallback;
+
+  void set(bool value) {
+    state = value;
+    ref.read(sharedPreferencesProvider).setBool(key, value);
+  }
+}
+
+/// Voice at each km/mi and at the finish. On by default; device only.
+final spokenUpdatesProvider =
+    NotifierProvider<DeviceSwitchNotifier, bool>(() => DeviceSwitchNotifier('spokenUpdates', fallback: true));
+
+/// Pause when the runner stops, resume when they go. Off by default; device only.
+final autoPauseProvider = NotifierProvider<DeviceSwitchNotifier, bool>(() => DeviceSwitchNotifier('autoPause', fallback: false));

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Locale;
 
 import 'package:fake_async/fake_async.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
@@ -14,6 +15,7 @@ import 'package:stride/core/providers/preferences_provider.dart';
 import 'package:stride/features/profile/providers/profile_provider.dart';
 import 'package:stride/features/sync/providers/sync_engine.dart';
 import 'package:stride/features/tracking/data/run_checkpoint.dart';
+import 'package:stride/features/tracking/data/speech_service.dart';
 import 'package:stride/features/tracking/models/activity_model.dart';
 import 'package:stride/features/tracking/models/split.dart';
 import 'package:stride/features/tracking/providers/native_location_service.dart';
@@ -44,6 +46,10 @@ class FakeLocationService extends NativeLocationService {
   @override
   Future<bool> isIgnoringBatteryOptimizations() async => true;
 
+  final notifications = <String?>[];
+  @override
+  Future<void> updateNotification(String? text) async => notifications.add(text);
+
   void fix(double northMeters, {double accuracy = 5, double lat = 0, double? lng, double? altitude}) {
     fixes.add(LocationFix(
       latitude: lat + northMeters / 111195,
@@ -53,6 +59,20 @@ class FakeLocationService extends NativeLocationService {
       timestamp: DateTime(2026),
     ));
   }
+}
+
+/// A voice without a speaker: records what would be said.
+class FakeSpeech extends SpeechService {
+  /// The voice prepare() reports; null means no speech on this phone.
+  String? voice = 'en';
+  final spoken = <String>[];
+
+  @override
+  Future<String?> prepare(String languageTag) async => voice;
+  @override
+  Future<void> speak(String text) async => spoken.add(text);
+  @override
+  Future<void> stop() async {}
 }
 
 class MemoryCheckpointStore extends RunCheckpointStore {
@@ -96,11 +116,14 @@ void _mockPedometer() {
 }
 
 late FakeLocationService loc;
+late FakeSpeech speech;
 late MemoryCheckpointStore checkpoints;
 late SharedPreferences prefs;
 
-ProviderContainer makeContainer({bool miles = false}) {
+ProviderContainer makeContainer({bool miles = false, Locale locale = const Locale('en')}) {
   final container = ProviderContainer(overrides: [
+    speechServiceProvider.overrideWithValue(speech),
+    appLocaleProvider.overrideWithValue(locale),
     locationServiceProvider.overrideWithValue(loc),
     runCheckpointStoreProvider.overrideWithValue(checkpoints),
     sharedPreferencesProvider.overrideWithValue(prefs),
@@ -145,6 +168,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     prefs = await SharedPreferences.getInstance();
     loc = FakeLocationService();
+    speech = FakeSpeech();
     checkpoints = MemoryCheckpointStore();
   });
 
@@ -671,6 +695,265 @@ void main() {
           final run = settle(async, n.stopTracking());
           expect(run.samples!.samples.map((s) => s.t), [0, 5]);
           expect(run.samples!.segmentStarts, isEmpty);
+          c.dispose();
+        }));
+  });
+
+  group('notification', () {
+    test('live stats every 5 s while running, frozen with Paused while paused', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          expect(loc.notifications, hasLength(1), reason: 'shown as the run starts');
+          loc.fix(0);
+          async.elapse(const Duration(seconds: 12)); // updates at 5 and 10 s
+          expect(loc.notifications, hasLength(3));
+          expect(loc.notifications.last, startsWith('00:10 · 0.00 km · '));
+
+          n.pauseTracking();
+          expect(loc.notifications.last, 'Paused · 00:12 · 0.00 km');
+          async.elapse(const Duration(minutes: 1));
+          expect(loc.notifications, hasLength(4), reason: 'nothing while paused');
+
+          settle(async, n.resumeTracking()); // at 72 s, 12 s into the run
+          async.elapse(const Duration(seconds: 5)); // timer tick at 75 s
+          expect(loc.notifications, hasLength(6));
+          expect(loc.notifications.last, startsWith('00:15 · '));
+          c.dispose();
+        }));
+
+    test('follows the app language and the unit', () => inFakeTime((async) {
+          final c = makeContainer(locale: const Locale('de'), miles: true);
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          loc.fix(0);
+          loc.fix(500);
+          async.elapse(const Duration(seconds: 5));
+          expect(loc.notifications.last, startsWith('00:05 · 0,31 mi · '));
+          n.pauseTracking();
+          expect(loc.notifications.last, 'Pausiert · 00:05 · 0,31 mi');
+          c.dispose();
+        }));
+  });
+
+  group('spoken updates', () {
+    /// 50 m every 15 s (12 km/h) up to [meters].
+    void runTo(FakeAsync async, double meters, {double from = 0}) {
+      for (var m = from; m <= meters; m += 50) {
+        loc.fix(m);
+        async.elapse(const Duration(seconds: 15));
+      }
+    }
+
+    test('at each kilometre: distance, time and that split\'s speed', () => inFakeTime((async) {
+          final c = makeContainer();
+          settle(async, c.read(trackingProvider.notifier).startTracking());
+          runTo(async, 1100);
+          expect(speech.spoken, ['1 kilometre. Time 5 minutes. Speed 12.0 kilometres per hour.']);
+          c.dispose();
+        }));
+
+    test('pace and miles follow the settings', () => inFakeTime((async) {
+          prefs.setString('speedDisplay', 'pace');
+          final c = makeContainer(miles: true);
+          settle(async, c.read(trackingProvider.notifier).startTracking());
+          runTo(async, 1700);
+          // Fixes every 50 m: the mile completes with the fix at 1650 m, 495 s in.
+          expect(speech.spoken.single, '1 mile. Time 8 minutes 15. Pace 8 minutes 15 per mile.');
+          c.dispose();
+        }));
+
+    test('the switch is respected, even mid-run', () => inFakeTime((async) {
+          final c = makeContainer();
+          settle(async, c.read(trackingProvider.notifier).startTracking());
+          c.read(spokenUpdatesProvider.notifier).set(false);
+          runTo(async, 1100);
+          expect(speech.spoken, isEmpty);
+          c.read(spokenUpdatesProvider.notifier).set(true);
+          runTo(async, 2100, from: 1150);
+          expect(speech.spoken.single, startsWith('2 kilometres.'));
+          c.dispose();
+        }));
+
+    test('nothing is spoken while paused', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          runTo(async, 950);
+          n.pauseTracking();
+          runTo(async, 1500, from: 1000);
+          expect(speech.spoken, isEmpty);
+          c.dispose();
+        }));
+
+    test('a summary at the finish, but not for a run too short to keep', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          runTo(async, 1100);
+          settle(async, n.stopTracking());
+          expect(speech.spoken.last, startsWith('Finished. 1.10 kilometres in 5 minutes 45.'));
+          n.reset();
+
+          speech.spoken.clear();
+          settle(async, n.startTracking());
+          async.elapse(const Duration(seconds: 10));
+          settle(async, n.stopTracking());
+          expect(speech.spoken, isEmpty);
+          c.dispose();
+        }));
+
+    test('without the app language\'s voice, phrases fall back to English', () => inFakeTime((async) {
+          speech.voice = 'en';
+          final c = makeContainer(locale: const Locale('de'));
+          settle(async, c.read(trackingProvider.notifier).startTracking());
+          runTo(async, 1100);
+          expect(speech.spoken.single, startsWith('1 kilometre.'));
+          expect(loc.notifications.last, contains(','), reason: 'the notification stays in German');
+          c.dispose();
+        }));
+
+    test('in the app language when its voice is there', () => inFakeTime((async) {
+          speech.voice = 'de';
+          final c = makeContainer(locale: const Locale('de'));
+          settle(async, c.read(trackingProvider.notifier).startTracking());
+          runTo(async, 1100);
+          expect(speech.spoken.single, '1 Kilometer. Zeit 5 Minuten. Tempo 12,0 Kilometer pro Stunde.');
+          c.dispose();
+        }));
+
+    test('no voice on the phone means silence, not errors', () => inFakeTime((async) {
+          speech.voice = null;
+          final c = makeContainer();
+          settle(async, c.read(trackingProvider.notifier).startTracking());
+          runTo(async, 1100);
+          expect(speech.spoken, isEmpty);
+          c.dispose();
+        }));
+  });
+
+  group('auto-pause', () {
+    setUp(() => prefs.setBool('autoPause', true));
+
+    /// Running at 10.8 km/h: 6 m every 2 s, from [from] metres, [count] fixes.
+    double run(FakeAsync async, {double from = 0, int count = 30}) {
+      var m = from;
+      for (var i = 0; i < count; i++) {
+        m = from + i * 6.0;
+        loc.fix(m);
+        async.elapse(const Duration(seconds: 2));
+      }
+      return m;
+    }
+
+    test('stop at a traffic light, then go: paused 8 s after stopping, distance kept', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          // The last fix (58 s, 174 m) lands just after that second's check,
+          // so the first check that sees it is at 59 s.
+          final stoppedAt = run(async);
+          async.elapse(const Duration(seconds: 6)); // 66 s
+          expect(c.read(trackingProvider).status, TrackingStatus.active);
+          async.elapse(const Duration(seconds: 1)); // 67 s: 8 s without moving
+          var s = c.read(trackingProvider);
+          expect(s.status, TrackingStatus.paused);
+          expect(s.autoPaused, isTrue);
+          expect(speech.spoken.last, 'Paused.');
+          expect(loc.notifications.last, startsWith('Auto-paused · 01:07'));
+
+          async.elapse(const Duration(seconds: 23)); // the light is red until 90 s
+          expect(c.read(trackingProvider).durationSeconds, 67, reason: 'auto-paused time is not counted');
+
+          final end = run(async, from: stoppedAt + 12, count: 6); // 12 m on: resumes at once
+          s = c.read(trackingProvider);
+          expect(s.status, TrackingStatus.active);
+          expect(s.autoPaused, isFalse);
+          expect(speech.spoken.last, 'Resumed.');
+          // No gap: the 12 m from the pause point count.
+          expect(s.distanceMeters, closeTo(end, 1));
+          expect(s.durationSeconds, 67 + 12);
+          c.dispose();
+        }));
+
+    test('a slow walk never triggers it', () => inFakeTime((async) {
+          final c = makeContainer();
+          settle(async, c.read(trackingProvider.notifier).startTracking());
+          for (var i = 0; i < 40; i++) {
+            loc.fix(i * 3.4); // about 3 km/h
+            async.elapse(const Duration(seconds: 4));
+          }
+          expect(c.read(trackingProvider).status, TrackingStatus.active);
+          c.dispose();
+        }));
+
+    test('standing at the start waiting for GPS does not pause the run', () => inFakeTime((async) {
+          final c = makeContainer();
+          settle(async, c.read(trackingProvider.notifier).startTracking());
+          loc.fix(0);
+          async.elapse(const Duration(seconds: 40));
+          expect(c.read(trackingProvider).status, TrackingStatus.active);
+          c.dispose();
+        }));
+
+    test('off by default', () => inFakeTime((async) {
+          prefs.remove('autoPause');
+          final c = makeContainer();
+          settle(async, c.read(trackingProvider.notifier).startTracking());
+          run(async);
+          async.elapse(const Duration(seconds: 60));
+          expect(c.read(trackingProvider).status, TrackingStatus.active);
+          c.dispose();
+        }));
+
+    test('a manual pause during auto-pause is never auto-resumed', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          final stoppedAt = run(async);
+          async.elapse(const Duration(seconds: 10));
+          expect(c.read(trackingProvider).autoPaused, isTrue);
+
+          n.pauseTracking();
+          expect(c.read(trackingProvider).status, TrackingStatus.paused);
+          expect(c.read(trackingProvider).autoPaused, isFalse);
+          expect(loc.notifications.last, startsWith('Paused · '));
+
+          run(async, from: stoppedAt + 50, count: 5);
+          expect(c.read(trackingProvider).status, TrackingStatus.paused);
+
+          // Resuming by hand after a manual pause doesn't count the gap.
+          settle(async, n.resumeTracking());
+          run(async, from: stoppedAt + 500, count: 3);
+          expect(c.read(trackingProvider).distanceMeters, closeTo(stoppedAt + 12, 1));
+          c.dispose();
+        }));
+
+    test('resuming by hand from an auto-pause keeps the distance', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          final stoppedAt = run(async);
+          async.elapse(const Duration(seconds: 10));
+          expect(c.read(trackingProvider).autoPaused, isTrue);
+          settle(async, n.resumeTracking());
+          loc.fix(stoppedAt + 8);
+          async.flushMicrotasks();
+          expect(c.read(trackingProvider).distanceMeters, closeTo(stoppedAt + 8, 1));
+          c.dispose();
+        }));
+
+    test('auto-pause and resume leave one continuous stretch of samples', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          final stoppedAt = run(async);
+          async.elapse(const Duration(seconds: 20));
+          run(async, from: stoppedAt + 12, count: 5);
+          final finished = settle(async, n.stopTracking());
+          expect(finished.samples!.segmentStarts, isEmpty);
+          final t = finished.samples!.samples.map((x) => x.t).toList();
+          expect(t, orderedEquals([...t]..sort()));
           c.dispose();
         }));
   });

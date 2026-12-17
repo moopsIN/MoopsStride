@@ -71,6 +71,14 @@ class NativeLocationService {
     }
   }
 
+  /// Shows [text] (live stats) in the tracking notification; null restores
+  /// the default wording. Best effort: a missed update is harmless.
+  Future<void> updateNotification(String? text) async {
+    try {
+      await _methodChannel.invokeMethod('updateNotification', text);
+    } catch (_) {}
+  }
+
   Future<void> stopService() async {
     try {
       await _methodChannel.invokeMethod('stop');

@@ -12,6 +12,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
@@ -28,15 +29,35 @@ class StrideLocationService : Service() {
 
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private var locationCallback: LocationCallback? = null
+    private var notificationBuilder: NotificationCompat.Builder? = null
 
-    // This lets StrideLocationPlugin pass the EventSink reference
+    // This lets StrideLocationPlugin pass the EventSink reference, and reach
+    // the running service to update its notification.
     companion object {
         var eventSink: io.flutter.plugin.common.EventChannel.EventSink? = null
+        var instance: StrideLocationService? = null
     }
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
+    }
+
+    /**
+     * Shows live stats (e.g. "18:15 · 3.05 km · 11.3 km/h") in the ongoing
+     * notification. Quiet by design: the channel is low importance and the
+     * notification only alerts once. Null restores the default text.
+     */
+    fun updateText(text: String?) {
+        val builder = notificationBuilder ?: return
+        builder.setContentText(text ?: getString(R.string.tracking_notification_text))
+        try {
+            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, builder.build())
+        } catch (e: SecurityException) {
+            // Notifications turned off: the run carries on without live stats.
+            Log.w("StrideLocationService", "Could not update notification", e)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -54,13 +75,16 @@ class StrideLocationService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.tracking_notification_title))
             .setContentText(getString(R.string.tracking_notification_text))
             .setSmallIcon(R.drawable.ic_stat_stride)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
-            .build()
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+        notificationBuilder = builder
+        val notification: Notification = builder.build()
 
         try {
             ServiceCompat.startForeground(
@@ -160,6 +184,8 @@ class StrideLocationService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (instance === this) instance = null
+        notificationBuilder = null
         locationCallback?.let {
             fusedLocationClient.removeLocationUpdates(it)
         }
