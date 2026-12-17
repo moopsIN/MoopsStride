@@ -67,6 +67,9 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  # On-device Play Store screenshots: integration_test/store_screenshots_test.dart
+  integration_test:
+    sdk: flutter
   sqflite_common_ffi: ^2.3.3
   # Version pinned by flutter_test.
   fake_async: any
