@@ -18,6 +18,7 @@ import 'package:stride/features/auth/providers/auth_provider.dart';
 import 'package:stride/features/sync/providers/sync_engine.dart';
 import 'package:stride/features/tracking/providers/tracking_provider.dart';
 import 'package:stride/theme/app_theme.dart';
+import 'package:stride/l10n/l10n.dart';
 
 /// Auth without Firebase: a fixed user (or guest).
 class FakeAuth extends AuthNotifier {
@@ -76,6 +77,17 @@ Future<void> setUpScreenTests() async {
     const MethodChannel('plugins.flutter.io/path_provider'),
     (call) async => tmp,
   );
+  // permission_handler: everything reads as not yet granted (status 0), so
+  // onboarding shows its "Allow" steps.
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+    const MethodChannel('flutter.baseflow.com/permissions/methods'),
+    (call) async => switch (call.method) {
+      'checkPermissionStatus' => 0,
+      'checkServiceStatus' => 1,
+      'requestPermissions' => <int, int>{for (final p in call.arguments as List) p as int: 0},
+      _ => null,
+    },
+  );
   await loadAppFonts();
 }
 
@@ -90,10 +102,12 @@ Future<void> pumpScreen(
   Size size = const Size(390, 844),
   TrackingState? tracking,
   User? user,
+  Locale locale = const Locale('en'),
+  Map<String, Object> prefs = const {},
   List<Override> overrides = const [],
 }) async {
-  SharedPreferences.setMockInitialValues({});
-  final prefs = await SharedPreferences.getInstance();
+  SharedPreferences.setMockInitialValues(prefs);
+  final sharedPrefs = await SharedPreferences.getInstance();
 
   tester.view.physicalSize = size * 2;
   tester.view.devicePixelRatio = 2;
@@ -101,7 +115,7 @@ Future<void> pumpScreen(
 
   await tester.pumpWidget(ProviderScope(
     overrides: [
-      sharedPreferencesProvider.overrideWithValue(prefs),
+      sharedPreferencesProvider.overrideWithValue(sharedPrefs),
       authProvider.overrideWith(() => FakeAuth(user)),
       trackingProvider.overrideWith(() => FakeTracking(tracking ?? TrackingState())),
       syncEngineProvider.overrideWithValue(
@@ -116,6 +130,9 @@ Future<void> pumpScreen(
         theme: AppTheme.lightTheme,
         darkTheme: AppTheme.darkTheme,
         themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+        locale: locale,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: supportedAppLocales,
         home: screen,
       ),
     ),

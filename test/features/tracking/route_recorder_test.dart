@@ -48,6 +48,74 @@ void main() {
     });
   });
 
+  group('RouteRecorder edge cases', () {
+    test('accuracy exactly at the limit is accepted; just over is not', () {
+      final r = RouteRecorder()..add(north(0));
+      expect(r.add(north(10), accuracy: RouteRecorder.maxAccuracyMeters), true);
+      expect(r.add(north(20), accuracy: RouteRecorder.maxAccuracyMeters + 0.01), false);
+    });
+
+    test('missing accuracy is trusted; NaN and infinite accuracy are not', () {
+      final r = RouteRecorder()..add(north(0));
+      expect(r.add(north(10), accuracy: double.nan), false);
+      expect(r.add(north(10), accuracy: double.infinity), false);
+      expect(r.add(north(10)), true);
+    });
+
+    test('a fix exactly at the noise floor counts', () {
+      final r = RouteRecorder()..add(north(0));
+      expect(r.add(north(RouteRecorder.minMoveMeters + 0.01)), true);
+    });
+
+    test('repeating the same point adds nothing', () {
+      final r = RouteRecorder()..add(north(0));
+      for (var i = 0; i < 100; i++) {
+        expect(r.add(north(0)), false);
+      }
+      expect(r.distanceMeters, 0);
+      expect(r.points, hasLength(1));
+    });
+
+    test('slow drift below the floor never accumulates', () {
+      final r = RouteRecorder()..add(north(0));
+      // 2 m steps are each dropped, but they're measured from the last
+      // accepted point, so walking slowly still registers once 3 m away.
+      expect(r.add(north(2)), false);
+      expect(r.add(north(4)), true);
+      expect(r.distanceMeters, closeTo(4, 0.05));
+    });
+
+    test('a gap before any point is harmless', () {
+      final r = RouteRecorder()..markGap();
+      r.add(north(0));
+      r.add(north(50));
+      expect(r.distanceMeters, closeTo(50, 0.1));
+    });
+
+    test('points are a read-only snapshot', () {
+      final r = RouteRecorder()..add(north(0));
+      final snapshot = r.points;
+      r.add(north(50));
+      expect(snapshot, hasLength(1));
+      expect(() => (snapshot as List).add(north(1)), throwsUnsupportedError);
+    });
+
+    test('crossing the antimeridian measures the short way', () {
+      final r = RouteRecorder()
+        ..add(const LatLng(0, 179.9999))
+        ..add(const LatLng(0, -179.9999));
+      expect(r.distanceMeters, closeTo(22.2, 0.5));
+    });
+
+    test('a long run keeps accurate distance', () {
+      final r = RouteRecorder();
+      for (var m = 0; m <= 42195; m += 5) {
+        r.add(north(m.toDouble()));
+      }
+      expect(r.distanceMeters, closeTo(42195, 5));
+    });
+  });
+
   group('RollingSpeed', () {
     test('reflects the last minute, not the whole run', () {
       final s = RollingSpeed();
@@ -63,6 +131,32 @@ void main() {
         speed = s.add(t, d);
       }
       expect(speed, closeTo(12, 0.6));
+    });
+
+    test('reads 0 with a single sample or no elapsed time', () {
+      final s = RollingSpeed();
+      expect(s.add(0, 0), 0);
+      expect(s.add(0, 100), 0);
+    });
+
+    test('ignores a distance that went backwards', () {
+      final s = RollingSpeed();
+      s.add(0, 500);
+      expect(s.add(10, 400), 0);
+    });
+
+    test('reset forgets old samples', () {
+      final s = RollingSpeed();
+      s.add(0, 0);
+      s.add(60, 1000);
+      s.reset();
+      expect(s.add(70, 1000), 0);
+    });
+
+    test('NaN distance never produces NaN speed', () {
+      final s = RollingSpeed();
+      s.add(0, 0);
+      expect(s.add(10, double.nan), 0);
     });
 
     test('reads 0 when standing still', () {

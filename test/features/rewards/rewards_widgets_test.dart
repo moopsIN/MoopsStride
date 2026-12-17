@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart' hide Split;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:stride/l10n/l10n.dart';
 import 'package:stride/core/database/local_db.dart';
 import 'package:stride/core/widgets/moop.dart';
 import 'package:stride/features/rewards/domain/badges.dart';
@@ -27,6 +28,8 @@ Widget themed(Widget child, {bool dark = false}) => MaterialApp(
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: supportedAppLocales,
       home: Scaffold(body: Center(child: child)),
     );
 
