@@ -968,5 +968,92 @@
         "type": "String"
       }
     }
+  },
+  "recapMonthTitle": "your {month}",
+  "@recapMonthTitle": {
+    "description": "Lowercase recap heading; month is the lowercase month name, e.g. 'your november'.",
+    "placeholders": {
+      "month": {
+        "type": "String"
+      }
+    }
+  },
+  "recapYearTitle": "your {year} with moop",
+  "@recapYearTitle": {
+    "description": "Lowercase recap heading. 'moop' is the mascot's name.",
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
+  "recapBannerSummary": "{distance} {unit} · {runs, plural, =1{1 run} other{{runs} runs}}",
+  "@recapBannerSummary": {
+    "description": "Under the recap banner title.",
+    "placeholders": {
+      "distance": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      },
+      "runs": {
+        "type": "int"
+      }
+    }
+  },
+  "recapOpen": "See your recap",
+  "recapDismiss": "Dismiss",
+  "recapDistance": "DISTANCE",
+  "recapRuns": "RUNS",
+  "recapTime": "TIME",
+  "recapLongestRun": "LONGEST RUN",
+  "recapBestStreak": "BEST STREAK",
+  "recapStreakDays": "{days, plural, =1{1 day} other{{days} days}}",
+  "@recapStreakDays": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "recapBadges": "BADGES EARNED",
+  "recapNoBadges": "No new badges this time.",
+  "recapMoop": "MOOP",
+  "@recapMoop": {
+    "description": "Section label; Moop is the mascot's name, keep it."
+  },
+  "recapLevelChange": "level {from} → level {to}",
+  "@recapLevelChange": {
+    "placeholders": {
+      "from": {
+        "type": "int"
+      },
+      "to": {
+        "type": "int"
+      }
+    }
+  },
+  "recapLevelSame": "still level {level}, growing",
+  "@recapLevelSame": {
+    "placeholders": {
+      "level": {
+        "type": "int"
+      }
+    }
+  },
+  "recapFavouriteDay": "FAVOURITE DAY",
+  "recapFavouriteTime": "FAVOURITE TIME",
+  "recapMorning": "Mornings",
+  "recapAfternoon": "Afternoons",
+  "recapEvening": "Evenings",
+  "recapNight": "Nights",
+  "recapShare": "share",
+  "@recapShare": {
+    "description": "Lowercase button."
+  },
+  "recapShareText": "My recap from Stride by Moops",
+  "@recapShareText": {
+    "description": "Text shared with the recap image. 'Stride by Moops' is the app name."
   }
 }

@@ -7,6 +7,9 @@ import 'package:stride/core/database/local_db.dart';
 import 'package:stride/core/utils/formatters.dart';
 import 'package:stride/features/progress/presentation/progress_screen.dart';
 import 'package:stride/features/progress/presentation/weekly_goal_sheet.dart';
+import 'package:stride/features/progress/domain/recap.dart';
+import 'package:stride/features/progress/presentation/recap_screen.dart';
+import 'package:stride/features/progress/providers/recap_provider.dart';
 import 'package:stride/features/tracking/presentation/run_breakdown_view.dart';
 import 'package:stride/features/tracking/presentation/run_summary_screen.dart';
 import 'package:stride/features/onboarding/presentation/onboarding_screen.dart';
@@ -32,6 +35,18 @@ final breakdownRuns = {
     altitude: (t) => 520 + 25 * math.sin(t / 600),
   ),
 };
+
+/// A full year, busiest in November: every recap section has content.
+final recapRuns = [
+  for (var month = 1; month <= 12; month++)
+    for (var i = 0; i < (month == 11 ? 9 : 3); i++)
+      oldRun(
+        id: 'y$month-$i',
+        start: DateTime(2026, month, 2 + i * 2, i.isEven ? 7 : 21, 30),
+        meters: 3000.0 + i * 1500 + month * 300,
+        seconds: 1200 + i * 500,
+      ),
+];
 
 /// Deeper checks per language than screens_test: every onboarding step,
 /// the badges screen, and a narrow phone for the busiest screens.
@@ -139,6 +154,52 @@ void main() {
         await disposeScreen(tester);
       });
     }
+
+    for (final period in [RecapPeriod.month(2026, 11), RecapPeriod.year(2026)]) {
+      testWidgets('recap ${period.key}, 320 px ($tag)', (tester) async {
+        await pumpScreen(
+          tester,
+          RecapScreen(recap: Recap.of(period, recapRuns)!),
+          locale: locale,
+          size: const Size(320, 640),
+        );
+        await settleFrames(tester);
+        await screenshot(tester, 'recap_${period.key}_$tag');
+        await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -1200));
+        await settleFrames(tester, frames: 5);
+        expect(tester.takeException(), isNull);
+        await disposeScreen(tester);
+      });
+    }
+
+    testWidgets('home offers the month\'s recap and it opens, 320 px ($tag)', (tester) async {
+      await tester.runAsync(() async {
+        final db = LocalDatabase.instance;
+        await (await db.database).delete('activities');
+        for (final r in recapRuns) {
+          await db.insertActivity(r.toMap());
+        }
+      });
+      await pumpScreen(
+        tester,
+        const TrackingScreen(),
+        locale: locale,
+        size: const Size(320, 640),
+        tracking: TrackingState(currentLocation: const LatLng(22.72, 75.86)),
+        overrides: [recapClockProvider.overrideWithValue(() => DateTime(2026, 12, 2, 9))],
+      );
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
+      await settleFrames(tester);
+      expect(find.byType(RecapBanner), findsOneWidget);
+      await screenshot(tester, 'home_recap_$tag');
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byType(RecapBanner));
+      await settleFrames(tester, frames: 10);
+      expect(find.byType(RecapScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await disposeScreen(tester);
+    });
 
     testWidgets('auto-paused run fits a small 320 px phone ($tag)', (tester) async {
       await pumpScreen(

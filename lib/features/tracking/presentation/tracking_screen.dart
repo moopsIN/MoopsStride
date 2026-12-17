@@ -26,6 +26,8 @@ import 'package:stride/features/profile/presentation/profile_screen.dart';
 import 'package:stride/features/progress/providers/progress_provider.dart';
 import 'package:stride/features/progress/presentation/progress_screen.dart';
 import 'package:stride/features/progress/presentation/weekly_goal_sheet.dart';
+import 'package:stride/features/progress/presentation/recap_screen.dart';
+import 'package:stride/features/progress/providers/recap_provider.dart';
 import 'package:stride/features/progress/domain/weekly_goal.dart';
 import 'package:stride/features/profile/providers/profile_provider.dart';
 import 'package:stride/features/sync/providers/sync_engine.dart';
@@ -194,6 +196,12 @@ class _TrackingScreenState extends ConsumerState<TrackingScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 hasStarted ? _buildRunHeader(context, state) : _buildHomeHeader(context),
+                // A month's or year's recap, early in the next one.
+                if (!hasStarted)
+                  if (ref.watch(homeRecapProvider) case final recap?) ...[
+                    const SizedBox(height: 12),
+                    RecapBanner(recap: recap),
+                  ],
                 const SizedBox(height: 16),
                 Expanded(child: _buildMapCard(context, state)),
                 // Extra room when idle for Moop perched on the start button.
