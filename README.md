@@ -10,6 +10,12 @@
 </p>
 
 <p align="center">
+  <a href="https://play.google.com/store/apps/details?id=in.moops.stride">
+    <img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" height="80">
+  </a>
+</p>
+
+<p align="center">
   <img src="screenshots/featured.png" width="800" alt="Moop running across a hillside">
 </p>
 
@@ -17,12 +23,14 @@
 
 ## What it does
 
-- **Track runs and walks** with live distance, time, pace and steps. GPS runs through a small native foreground service (Kotlin and Swift), so tracking keeps going with the screen locked.
-- **Simple, safe controls.** While running there's only a pause button. To finish, pause and then press-and-hold.
-- **Run summaries** with the route on a map, pace, calories, steps and per-km (or per-mile) splits. Share the whole card as an image.
-- **Progress:** streaks, a weekly total, personal records, a recent-runs chart and full history. Deleting a run can be undone.
-- **Works without an account.** Everything is stored locally in SQLite. Signing in (Google or email) adds two-way cloud sync to Firestore, including your profile and unit preference.
-- **Moop**, the Moops mascot, runs with you: on the splash screen, in empty states, and celebrating your finished runs.
+- **Track runs and walks** with live distance, time, steps and your choice of speed (km/h, mph) or pace (min/km, min/mi). Slow outings are saved as walks automatically.
+- **Keeps tracking with the screen locked.** GPS runs through a small native foreground service (Kotlin and Swift), using only "while in use" location. If the phone closes the app mid-run, the run is restored as paused the next time you open it.
+- **Simple, safe controls.** While running there's only a pause button. To finish, pause and then press and hold.
+- **Run summaries** with the route on a map, average speed or pace, calories, steps and per-km (or per-mile) splits. Share the card as an image.
+- **Progress:** streaks, weekly totals, personal records (longest run, fastest 5K), a recent-runs chart and full history. Deleting a run can be undone.
+- **Rewards:** 14 badges, XP and levels, and **Moop**, the Moops mascot, who grows from a sprout to a flower to a crowned champion as you level up.
+- **Works without an account.** Everything is stored locally in SQLite. Signing in (Google or email) adds cloud backup and sync to Firestore, including your profile and unit preference.
+- **Four languages:** English, Spanish (neutral), Portuguese (Brazil) and German, with localized numbers, dates and decimal commas.
 
 ## Design
 
@@ -38,14 +46,19 @@ Stride uses cute neo-brutalism: flat pastel blocks, 2.5 px ink outlines, hard of
 ## Screenshots
 
 <p align="center">
-  <img src="screenshots/02-splash.png" width="150" alt="Splash">
-  <img src="screenshots/03-welcome.png" width="150" alt="Welcome screen">
-  <img src="screenshots/04-onboarding-goal.png" width="150" alt="Onboarding: goal">
-  <img src="screenshots/05-onboarding-body.png" width="150" alt="Onboarding: body metrics">
-  <img src="screenshots/06-home.png" width="150" alt="Home screen">
+  <img src="screenshots/play-store/en-US/05_run_summary.png" width="160" alt="Run summary with route map">
+  <img src="screenshots/play-store/en-US/04_live_run.png" width="160" alt="Live run">
+  <img src="screenshots/play-store/en-US/06_celebration.png" width="160" alt="Level-up celebration">
+  <img src="screenshots/play-store/en-US/07_progress.png" width="160" alt="Progress">
+</p>
+<p align="center">
+  <img src="screenshots/play-store/en-US/08_badges.png" width="160" alt="Badges">
+  <img src="screenshots/play-store/en-US/03_home.png" width="160" alt="Home screen">
+  <img src="screenshots/play-store/en-US/02_onboarding_goal.png" width="160" alt="Onboarding: goal">
+  <img src="screenshots/play-store/en-US/01_splash.png" width="160" alt="Splash">
 </p>
 
-<p align="center"><sub>Release build on a Motorola edge 70 (light mode). The home map is pixelated for privacy.</sub></p>
+<p align="center"><sub>Captured on a Motorola edge 70 with made-up runs. Play Store sets for every language are in <code>screenshots/play-store</code>.</sub></p>
 
 ## Tech stack
 
@@ -53,22 +66,24 @@ Stride uses cute neo-brutalism: flat pastel blocks, 2.5 px ink outlines, hard of
 |---|---|
 | App | Flutter (Android, iOS), Riverpod 3 |
 | Local data | `sqflite`, offline-first; the cloud is optional |
-| Cloud | Firebase Auth (Google, email) + Cloud Firestore |
+| Cloud | Firebase Auth (Google, email), Cloud Firestore, App Check, Crashlytics |
 | Location | Custom native bridge (`StrideLocationService` on Android, `CLLocationManager` on iOS) |
 | Maps | `flutter_map` with MapTiler tiles |
 | Steps | `pedometer` |
+| Languages | `flutter gen-l10n`, strings in `lib/l10n/*.arb` |
 | Charts and motion | `fl_chart`, `flutter_animate` |
 
 ### How sync works
 
 - **Local first.** Every change is written to SQLite first and marked `synced = 0`.
-- **Push.** Changes are uploaded in chunks under Firestore's batch limit. A record the server rejects is retried on its own, so one bad run can't block the others. If the device is offline, the upload times out and is retried later.
+- **Push.** Changes are uploaded in chunks under Firestore's batch limit. A record the server rejects is retried on its own, so one bad run can't block the others. Routes too large for a Firestore document are thinned for the cloud copy. If the device is offline, the upload times out and is retried later.
 - **Pull.** Data is read from the server, never from Firestore's cache, and merged into SQLite:
+  - Automatic syncs download only runs changed since the last pull. A full download runs at most once a day, at sign-in and from **Settings → Sync now**, and also notices runs wiped from another device.
   - Changes still waiting to upload win over the cloud copy.
-  - Runs deleted on another device are removed here too. Deleted runs are kept as deletion markers until every device has seen them.
-  - For the profile, the most recently edited copy wins.
+  - Deleted runs are kept as deletion markers so other devices drop them too; markers older than 30 days are cleaned up.
+  - For the profile, the most recently edited copy wins, on both push and pull.
 - **When it runs.** On app start, when the app returns to the foreground (at most every 10 minutes), at sign-in, and from **Settings → Sync now**.
-- **Security rules.** `firestore.rules` lets each user read and write only their own documents.
+- **Security rules.** `firestore.rules` lets each user read and write only documents of the exact shape the app produces, and only their own.
 
 ## Getting started
 
@@ -78,7 +93,7 @@ Stride uses cute neo-brutalism: flat pastel blocks, 2.5 px ink outlines, hard of
    ```bash
    git clone https://github.com/moopsIN/MoopsStride.git
    cd MoopsStride
-   flutter pub get
+   flutter pub get   # also generates the translations
    ```
 2. **Add your MapTiler key.** Create `lib/core/config/secrets.dart`. It is gitignored.
    ```dart
@@ -101,26 +116,40 @@ Stride uses cute neo-brutalism: flat pastel blocks, 2.5 px ink outlines, hard of
 flutter test
 ```
 
-- **Unit tests** cover the sync engine (against `fake_cloud_firestore`), the database, splits, pace formatting and progress stats.
-- **Screen tests** render every screen in light and dark at a 360 px width, with real fonts. They fail on any layout overflow or framework error.
-- **Screenshots.** Set `STRIDE_SHOTS` to save each rendered screen as a PNG while designing:
+- **Unit tests** cover the tracking logic (driven by fake GPS, a fake step counter and fake time: pause gaps, run recovery, location loss), the sync engine against `fake_cloud_firestore` (including edge cases such as malformed cloud data), the database, splits, formatting and rewards.
+- **Translation tests** check that every language has the same keys, placeholders and plurals as English, and that each plural renders.
+- **Screen tests** render every screen in all four languages (plus dark mode), both speed modes and a 320 px phone, with real fonts. They fail on any layout overflow or framework error.
+- **CI** runs `flutter analyze` and `flutter test` on every push (`.github/workflows/ci.yml`).
+- **Design snapshots.** Set `STRIDE_SHOTS` to save each rendered screen as a PNG:
   ```bash
   STRIDE_SHOTS=/tmp/shots flutter test test/screens
   ```
+
+### Store screenshots
+
+With one Android phone connected over USB:
+
+```bash
+python3 tool/store_screenshots.py            # all frames, all languages
+python3 tool/store_screenshots.py --only 04_live_run
+```
+
+This stages the app with made-up runs and captures real device frames at 1080x1920 into `screenshots/play-store/<language>/`. The phone's display and screen settings are restored and the test build is uninstalled afterwards.
 
 ## Project layout
 
 ```
 lib/
   core/        database, shared widgets (Moop, buttons, headers), utils
-  features/    auth · onboarding · tracking · progress · profile · sync · splash
+  features/    auth · onboarding · tracking · progress · rewards · profile · sync · splash
+  l10n/        translations (app_en/es/pt/de.arb)
   theme/       design tokens, ThemeData, brutal components
 assets/
   brand/       Moop SVG (used in this README)
   fonts/       Fraunces, Geist, Geist Mono (+ OFL licences)
-test/
-  helpers/     screen-test harness (stubbed Firebase and plugins)
-  screens/     light/dark render tests for every screen
+test/          unit, translation and screen tests (helpers/ has the harness)
+integration_test/  on-device store screenshot staging
+tool/          store screenshot capture script
 ```
 
 ## License
