@@ -13,6 +13,7 @@ import 'package:stride/core/database/local_db.dart';
 import 'package:stride/features/tracking/models/activity_model.dart';
 import 'package:stride/features/tracking/models/split.dart';
 import 'package:stride/features/tracking/models/route_recorder.dart';
+import 'package:stride/features/tracking/models/run_samples.dart';
 import 'package:stride/features/tracking/data/run_checkpoint.dart';
 import 'package:stride/core/providers/preferences_provider.dart';
 import 'package:stride/core/utils/formatters.dart';
@@ -103,6 +104,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
   StreamSubscription<StepCount>? _stepSubscription;
   Timer? _timer;
   Timer? _speedTimer;
+  Timer? _sampleTimer;
 
   RouteRecorder _route = RouteRecorder();
   final RollingSpeed _speed = RollingSpeed();
@@ -125,6 +127,16 @@ class TrackingNotifier extends Notifier<TrackingState> {
 
   int _lastCaloriesTickSeconds = 0;
 
+  // Samples every 5 s while active, for the run breakdown. Altitude comes
+  // from the latest usable fix since the last (re)start.
+  SampleRecorder _samples = SampleRecorder();
+  double? _lastAltitude;
+
+  /// False for a run restored from a checkpoint written before samples
+  /// existed: a breakdown of only its tail would mislead, so it's saved
+  /// without samples, like a run from before 1.2.
+  bool _sampling = true;
+
   /// Below this distance, speed reads 0 rather than GPS noise.
   static const double _minDistanceForSpeedMeters = 20.0;
 
@@ -143,6 +155,17 @@ class TrackingNotifier extends Notifier<TrackingState> {
 
   void _tickDuration() {
     state = state.copyWith(durationSeconds: _currentElapsed().inSeconds);
+  }
+
+  void _recordSample() {
+    if (!_sampling) return;
+    _samples.record(RunSample(
+      t: _currentElapsed().inSeconds,
+      d: _route.distanceMeters,
+      kcal: state.caloriesEstimate,
+      alt: _lastAltitude,
+      steps: _runSteps,
+    ));
   }
 
   /// Every 10 s: speed over the last minute, and calories for the time since
@@ -236,6 +259,10 @@ class TrackingNotifier extends Notifier<TrackingState> {
     _runSteps = cp.steps;
     _lastCaloriesTickSeconds = cp.elapsed.inSeconds;
     _speed.reset();
+    final samples = cp.samples;
+    _samples = samples == null ? SampleRecorder() : SampleRecorder.from(samples);
+    _sampling = samples != null;
+    _lastAltitude = null;
 
     state = state.copyWith(
       status: TrackingStatus.paused,
@@ -260,6 +287,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
       steps: _runSteps,
       calories: state.caloriesEstimate,
       splits: _splits,
+      samples: _sampling ? _samples.snapshot : null,
     ));
   }
 
@@ -296,6 +324,11 @@ class TrackingNotifier extends Notifier<TrackingState> {
         _saveCheckpoint();
       }
     });
+    // Created after the speed timer, so on shared ticks the sample sees
+    // that tick's calories.
+    _sampleTimer ??= Timer.periodic(const Duration(seconds: RunSamples.intervalSeconds), (_) {
+      if (state.status == TrackingStatus.active) _recordSample();
+    });
     _positionSubscription ??= locService.getPositionStream().listen(_onFix, onError: (e) {
       debugPrint("Position stream error: $e");
       if (state.status == TrackingStatus.active) pauseTracking();
@@ -311,6 +344,8 @@ class TrackingNotifier extends Notifier<TrackingState> {
     _timer = null;
     _speedTimer?.cancel();
     _speedTimer = null;
+    _sampleTimer?.cancel();
+    _sampleTimer = null;
     _positionSubscription?.cancel();
     _positionSubscription = null;
   }
@@ -320,6 +355,13 @@ class TrackingNotifier extends Notifier<TrackingState> {
     // Garbage from the platform (NaN, out of range) never reaches the route.
     final lat = fix.latitude, lng = fix.longitude;
     if (!lat.isFinite || !lng.isFinite || lat.abs() > 90 || lng.abs() > 180) return;
+    // Altitude from any fix accurate enough for the route, even one the
+    // route skips as too close (standing on a hill still has a height).
+    final accuracy = fix.accuracy;
+    if (fix.altitude != null &&
+        (accuracy == null || (accuracy >= 0 && accuracy <= RouteRecorder.maxAccuracyMeters))) {
+      _lastAltitude = fix.altitude;
+    }
     if (!_route.add(LatLng(lat, lng), accuracy: fix.accuracy)) return;
 
     final points = _route.points;
@@ -343,6 +385,9 @@ class TrackingNotifier extends Notifier<TrackingState> {
       _runSteps = 0;
       _accumulatedDuration = Duration.zero;
       _lastCaloriesTickSeconds = 0;
+      _samples = SampleRecorder();
+      _sampling = true;
+      _lastAltitude = null;
 
       if (!await _startSensors()) return false;
 
@@ -358,6 +403,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
         speedKmH: 0,
         caloriesEstimate: 0,
       );
+      _recordSample();
       _saveCheckpoint();
       return true;
     } catch (e, st) {
@@ -367,10 +413,13 @@ class TrackingNotifier extends Notifier<TrackingState> {
   }
 
   void pauseTracking() {
+    final wasActive = state.status == TrackingStatus.active;
     if (_lastResumedAt != null) {
       _accumulatedDuration += clock.now().difference(_lastResumedAt!);
       _lastResumedAt = null;
     }
+    // Close the stretch at the exact pause point.
+    if (wasActive) _recordSample();
     state = state.copyWith(status: TrackingStatus.paused, durationSeconds: _accumulatedDuration.inSeconds);
     _saveCheckpoint();
   }
@@ -392,6 +441,8 @@ class TrackingNotifier extends Notifier<TrackingState> {
     }
     // Distance covered while paused isn't part of the run.
     _route.markGap();
+    _samples.markGap();
+    _lastAltitude = null;
     _lastResumedAt = clock.now();
     state = state.copyWith(status: TrackingStatus.active);
     return true;
@@ -411,6 +462,10 @@ class TrackingNotifier extends Notifier<TrackingState> {
   Future<ActivityModel> stopTracking() async {
     _tickDuration();
     _tickSpeed();
+    // After the last calorie tick, so the samples end on the run's totals
+    // (and per-zone calories add up to them). Replaces a pause sample at
+    // the same second.
+    _recordSample();
     state = state.copyWith(status: TrackingStatus.stopped);
     _stopSensors();
 
@@ -421,6 +476,7 @@ class TrackingNotifier extends Notifier<TrackingState> {
     final distance = state.distanceMeters;
     final duration = state.durationSeconds;
     final avgSpeedKmH = duration > 0 ? (distance / 1000) / (duration / 3600) : 0.0;
+    final samples = _sampling ? _samples.snapshot : null;
 
     return ActivityModel(
       id: const Uuid().v4(),
@@ -436,6 +492,8 @@ class TrackingNotifier extends Notifier<TrackingState> {
       steps: state.currentSteps,
       splits: _splits.finish(distance, duration),
       splitUnitMeters: _splits.unitMeters,
+      samples: samples,
+      elevationGainMeters: samples?.elevationGain,
       synced: false,
     );
   }
@@ -454,6 +512,9 @@ class TrackingNotifier extends Notifier<TrackingState> {
     _accumulatedDuration = Duration.zero;
     _lastResumedAt = null;
     _lastCaloriesTickSeconds = 0;
+    _samples = SampleRecorder();
+    _sampling = true;
+    _lastAltitude = null;
     state = TrackingState();
     _checkpoints.clear();
     _initCurrentLocation();

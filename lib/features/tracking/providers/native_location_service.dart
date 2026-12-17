@@ -7,20 +7,27 @@ class LocationFix {
   final double latitude;
   final double longitude;
   final double? accuracy;
+
+  /// Metres, or null when the fix has none (Android `hasAltitude` false,
+  /// or a platform that doesn't send it yet, like iOS).
+  final double? altitude;
   final DateTime timestamp;
 
   LocationFix({
     required this.latitude,
     required this.longitude,
     this.accuracy,
+    this.altitude,
     required this.timestamp,
   });
 
   factory LocationFix.fromMap(Map<dynamic, dynamic> map) {
+    final altitude = map['hasAltitude'] == false ? null : (map['altitude'] as num?)?.toDouble();
     return LocationFix(
       latitude: map['latitude'] as double,
       longitude: map['longitude'] as double,
       accuracy: map['accuracy'] as double?,
+      altitude: altitude != null && altitude.isFinite ? altitude : null,
       timestamp: DateTime.fromMillisecondsSinceEpoch(map['timestamp'] as int),
     );
   }

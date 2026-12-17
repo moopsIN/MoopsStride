@@ -30,7 +30,7 @@ service cloud.firestore {
     function validProfile(p) {
       return p is map
         && p.keys().hasOnly(['goal', 'experience_level', 'gender', 'age', 'height', 'weight',
-                             'activity_level', 'units_preference', 'updated_at'])
+                             'activity_level', 'units_preference', 'weekly_goal_m', 'updated_at'])
         && optStr(p, 'goal', 40)
         && optStr(p, 'experience_level', 40)
         && optStr(p, 'gender', 40)
@@ -38,6 +38,7 @@ service cloud.firestore {
         && optIntIn(p, 'age', 0, 150)
         && optNumIn(p, 'height', 0, 300)
         && optNumIn(p, 'weight', 0, 700)
+        && optNumIn(p, 'weekly_goal_m', 0, 1000000)
         && (!('units_preference' in p) || p.units_preference == null
             || p.units_preference in ['km', 'mi', ''])
         && optIntIn(p, 'updated_at', 0, 9999999999999);
@@ -54,7 +55,8 @@ service cloud.firestore {
     function validRun(d, runId) {
       return d.keys().hasOnly(['id', 'type', 'start_time', 'end_time', 'distance_meters',
                                'duration_seconds', 'avg_pace', 'calories_estimate',
-                               'route_polyline', 'steps', 'updated_at', 'deleted', 'splits'])
+                               'route_polyline', 'steps', 'updated_at', 'deleted', 'splits',
+                               'samples', 'elevation_gain'])
         && d.keys().hasAll(['id', 'type', 'start_time', 'end_time', 'distance_meters',
                             'duration_seconds', 'avg_pace', 'calories_estimate'])
         && d.id == runId
@@ -66,6 +68,8 @@ service cloud.firestore {
         && isNum(d.calories_estimate) && d.calories_estimate >= 0
         && optStr(d, 'route_polyline', 900000)
         && optStr(d, 'splits', 100000)
+        && optStr(d, 'samples', 300000)
+        && optNumIn(d, 'elevation_gain', 0, 100000)
         && optIntIn(d, 'steps', 0, 10000000)
         && optIntIn(d, 'updated_at', 0, 9999999999999)
         && (!('deleted' in d) || d.deleted == 0);

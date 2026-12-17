@@ -28,7 +28,7 @@ class LocalDatabase {
     final dir = await getDatabasesPath();
     final path = pathOverride ?? join(dir, filePath);
 
-    final db = await openDatabase(path, version: 7, onCreate: _createDB, onUpgrade: _upgradeDB);
+    final db = await openDatabase(path, version: 8, onCreate: _createDB, onUpgrade: _upgradeDB);
     if (pathOverride == null && Platform.isIOS) await _excludeFromBackup(dir);
     return db;
   }
@@ -67,6 +67,12 @@ class LocalDatabase {
       // Never used: splits live as JSON in activities.splits.
       await db.execute('DROP TABLE IF EXISTS splits');
     }
+    if (oldVersion < 8) {
+      // 1.2: per-run samples for the breakdown, and the weekly goal.
+      await db.execute('ALTER TABLE activities ADD COLUMN samples TEXT');
+      await db.execute('ALTER TABLE activities ADD COLUMN elevation_gain REAL');
+      await db.execute('ALTER TABLE user_profile ADD COLUMN weekly_goal_m REAL');
+    }
   }
 
   Future _createDB(Database db, int version) async {
@@ -85,7 +91,9 @@ CREATE TABLE activities (
   steps INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL DEFAULT 0,
   deleted INTEGER NOT NULL DEFAULT 0,
-  splits TEXT
+  splits TEXT,
+  samples TEXT,
+  elevation_gain REAL
 )
 ''');
 
@@ -100,6 +108,7 @@ CREATE TABLE user_profile (
   weight REAL,
   activity_level TEXT,
   units_preference TEXT,
+  weekly_goal_m REAL,
   updated_at INTEGER NOT NULL DEFAULT 0,
   synced INTEGER NOT NULL DEFAULT 0
 )
@@ -161,11 +170,12 @@ CREATE TABLE user_profile (
     return await db.query('activities', where: 'deleted = 0', orderBy: 'start_time DESC');
   }
 
-  /// Every column but the route, which is by far the largest: for lists,
-  /// stats and rewards. Use [getActivity] when the route is needed.
+  /// Every column but the route and samples, by far the largest: for lists,
+  /// stats and rewards. Use [getActivity] when those are needed.
   static const _summaryColumns = [
     'id', 'type', 'start_time', 'end_time', 'distance_meters', 'duration_seconds',
     'avg_pace', 'calories_estimate', 'synced', 'steps', 'updated_at', 'deleted', 'splits',
+    'elevation_gain',
   ];
 
   Future<List<Map<String, dynamic>>> getActivitySummaries() async {

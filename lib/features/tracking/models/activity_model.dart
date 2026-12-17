@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:latlong2/latlong.dart';
+import 'package:stride/features/tracking/models/run_samples.dart';
 import 'package:stride/features/tracking/models/split.dart';
 
 /// Route as JSON `[[lat, lng], …]`. Six decimals (~0.1 m) is far finer
@@ -37,6 +38,13 @@ class ActivityModel {
   /// Length of a full split (1000 m or one mile), fixed when the run was recorded.
   final double splitUnitMeters;
 
+  /// 5-second samples behind the run breakdown. Null for runs recorded
+  /// before 1.2, and in summary rows (which leave the column out).
+  final RunSamples? samples;
+
+  /// Metres climbed, or null when the run had no altitude data.
+  final double? elevationGainMeters;
+
   double get avgSpeedKmH {
     if (durationSeconds == 0) return 0.0;
     final hours = durationSeconds / 3600.0;
@@ -57,6 +65,8 @@ class ActivityModel {
     this.synced = false,
     this.splits = const [],
     this.splitUnitMeters = 1000,
+    this.samples,
+    this.elevationGainMeters,
   });
 
   Map<String, dynamic> toMap() {
@@ -78,6 +88,8 @@ class ActivityModel {
               'unit': splitUnitMeters,
               'splits': splits.map((x) => [x.distanceMeters, x.durationSeconds]).toList(),
             }),
+      'samples': samples == null || samples!.isEmpty ? null : samples!.encode(),
+      'elevation_gain': elevationGainMeters,
     };
   }
 
@@ -114,6 +126,8 @@ class ActivityModel {
       synced: map['synced'] == 1,
       splits: splits,
       splitUnitMeters: splitUnit,
+      samples: RunSamples.decode(map['samples']),
+      elevationGainMeters: (map['elevation_gain'] as num?)?.toDouble(),
     );
   }
 }

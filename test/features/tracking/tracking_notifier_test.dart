@@ -15,6 +15,7 @@ import 'package:stride/features/profile/providers/profile_provider.dart';
 import 'package:stride/features/sync/providers/sync_engine.dart';
 import 'package:stride/features/tracking/data/run_checkpoint.dart';
 import 'package:stride/features/tracking/models/activity_model.dart';
+import 'package:stride/features/tracking/models/run_samples.dart';
 import 'package:stride/features/tracking/models/split.dart';
 import 'package:stride/features/tracking/providers/native_location_service.dart';
 import 'package:stride/features/tracking/providers/tracking_provider.dart';
@@ -44,11 +45,12 @@ class FakeLocationService extends NativeLocationService {
   @override
   Future<bool> isIgnoringBatteryOptimizations() async => true;
 
-  void fix(double northMeters, {double accuracy = 5, double lat = 0, double? lng}) {
+  void fix(double northMeters, {double accuracy = 5, double lat = 0, double? lng, double? altitude}) {
     fixes.add(LocationFix(
       latitude: lat + northMeters / 111195,
       longitude: lng ?? 0,
       accuracy: accuracy,
+      altitude: altitude,
       timestamp: DateTime(2026),
     ));
   }
@@ -525,6 +527,155 @@ void main() {
         }));
   });
 
+  group('samples', () {
+    test('every 5 s while active, at the pause point, and a new segment after resume', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          loc.fix(0);
+          async.elapse(const Duration(seconds: 12));
+          n.pauseTracking(); // at 12 s
+          async.elapse(const Duration(minutes: 1));
+          settle(async, n.resumeTracking());
+          async.elapse(const Duration(seconds: 8)); // timer ticks at 15 and 20 s of activity
+          final run = settle(async, n.stopTracking());
+          final samples = run.samples!;
+          expect(samples.samples.map((s) => s.t), [0, 5, 10, 12, 15, 20]);
+          expect(samples.segmentStarts, [4]);
+          c.dispose();
+        }));
+
+    test('end on the run totals, and only ever grow', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          for (var i = 0; i <= 25; i++) {
+            loc.fix(i * 30.0); // 10.8 km/h
+            async.elapse(const Duration(seconds: 10));
+          }
+          async.elapse(const Duration(seconds: 3));
+          final run = settle(async, n.stopTracking());
+          final samples = run.samples!.samples;
+          expect(samples.last.t, run.durationSeconds);
+          expect(samples.last.d, run.distanceMeters);
+          expect(samples.last.kcal, run.caloriesEstimate);
+          expect(samples.last.steps, run.steps);
+          for (var i = 1; i < samples.length; i++) {
+            expect(samples[i].t, greaterThan(samples[i - 1].t));
+            expect(samples[i].d, greaterThanOrEqualTo(samples[i - 1].d));
+            expect(samples[i].kcal, greaterThanOrEqualTo(samples[i - 1].kcal));
+          }
+          c.dispose();
+        }));
+
+    test('finishing while paused still ends on the totals, without a duplicate', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          for (var i = 0; i <= 7; i++) {
+            loc.fix(i * 30.0);
+            async.elapse(const Duration(seconds: 3));
+          }
+          n.pauseTracking();
+          async.elapse(const Duration(seconds: 30));
+          final run = settle(async, n.stopTracking());
+          final samples = run.samples!.samples;
+          expect(samples.where((s) => s.t == run.durationSeconds), hasLength(1));
+          expect(samples.last.kcal, run.caloriesEstimate);
+          c.dispose();
+        }));
+
+    test('carry altitude from good fixes and give the run its elevation gain', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          // 80 fixes, 14 m apart, climbing 0.75 m each: 60 m up.
+          for (var i = 0; i < 80; i++) {
+            loc.fix(i * 14.0, altitude: 100 + i * 0.75);
+            loc.fix(i * 14.0 + 1, accuracy: 60, altitude: 9000); // too inaccurate to trust
+            async.elapse(const Duration(seconds: 5));
+          }
+          final run = settle(async, n.stopTracking());
+          final alts = run.samples!.samples.map((s) => s.alt).whereType<double>();
+          expect(alts, isNotEmpty);
+          expect(alts.every((a) => a < 200), isTrue);
+          expect(run.elevationGainMeters, inInclusiveRange(52, 60));
+          c.dispose();
+        }));
+
+    test('no altitude from the platform means no elevation gain', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          loc.fix(0);
+          async.elapse(const Duration(seconds: 30));
+          final run = settle(async, n.stopTracking());
+          expect(run.samples!.samples.every((s) => s.alt == null), isTrue);
+          expect(run.elevationGainMeters, isNull);
+          c.dispose();
+        }));
+
+    test('are checkpointed, and a recovered run continues them in a new segment', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          loc.fix(0);
+          async.elapse(const Duration(seconds: 20));
+          final saved = checkpoints.saved!;
+          expect(saved.samples!.length, greaterThanOrEqualTo(2));
+          c.dispose();
+
+          // The app is killed and relaunched.
+          checkpoints.saved = saved;
+          final c2 = makeContainer();
+          final n2 = c2.read(trackingProvider.notifier);
+          async.flushMicrotasks();
+          settle(async, n2.resumeTracking());
+          async.elapse(const Duration(seconds: 10));
+          final run = settle(async, n2.stopTracking());
+          expect(run.samples!.length, greaterThan(saved.samples!.length));
+          expect(run.samples!.segmentStarts, [saved.samples!.length]);
+          c2.dispose();
+        }));
+
+    test('a run recovered from a checkpoint without samples is saved without them', () => inFakeTime((async) {
+          checkpoints.saved = RunCheckpoint(
+            startTime: DateTime(2026, 12, 1, 7),
+            elapsed: const Duration(minutes: 10),
+            route: const [LatLng(0, 0)],
+            distanceMeters: 1000,
+            steps: 0,
+            calories: 80,
+            splits: SplitRecorder(1000),
+          );
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          async.flushMicrotasks();
+          settle(async, n.resumeTracking());
+          async.elapse(const Duration(seconds: 30));
+          expect(checkpoints.saved!.samples, isNull);
+          final run = settle(async, n.stopTracking());
+          expect(run.samples, isNull);
+          expect(run.elevationGainMeters, isNull);
+          c.dispose();
+        }));
+
+    test('a new run after a reset starts with fresh samples', () => inFakeTime((async) {
+          final c = makeContainer();
+          final n = c.read(trackingProvider.notifier);
+          settle(async, n.startTracking());
+          async.elapse(const Duration(seconds: 30));
+          settle(async, n.stopTracking());
+          n.reset();
+          settle(async, n.startTracking());
+          async.elapse(const Duration(seconds: 5));
+          final run = settle(async, n.stopTracking());
+          expect(run.samples!.samples.map((s) => s.t), [0, 5]);
+          expect(run.samples!.segmentStarts, isEmpty);
+          c.dispose();
+        }));
+  });
+
   test('saving stores the run and clears the checkpoint', () async {
     final c = makeContainer();
     final n = c.read(trackingProvider.notifier);
@@ -537,7 +688,10 @@ void main() {
     await n.saveActivity(run);
     final rows = await LocalDatabase.instance.getActivities();
     expect(rows.single['id'], run.id);
-    expect(ActivityModel.fromMap(rows.single).distanceMeters, closeTo(120, 0.5));
+    final saved = ActivityModel.fromMap(rows.single);
+    expect(saved.distanceMeters, closeTo(120, 0.5));
+    expect(saved.samples, isNotNull, reason: 'samples are stored with the run');
+    expect(saved.samples!.samples.last.d, closeTo(120, 0.5));
     expect(checkpoints.saved, isNull);
     c.dispose();
   });

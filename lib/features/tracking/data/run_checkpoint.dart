@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:stride/features/tracking/models/activity_model.dart';
+import 'package:stride/features/tracking/models/run_samples.dart';
 import 'package:stride/features/tracking/models/split.dart';
 
 /// A snapshot of a run in progress, so it survives the app being killed.
@@ -17,6 +18,9 @@ class RunCheckpoint {
   final double calories;
   final SplitRecorder splits;
 
+  /// Null in checkpoints written before 1.2.
+  final RunSamples? samples;
+
   const RunCheckpoint({
     required this.startTime,
     required this.elapsed,
@@ -25,10 +29,11 @@ class RunCheckpoint {
     required this.steps,
     required this.calories,
     required this.splits,
+    this.samples,
   });
 
   Map<String, dynamic> toJson() => {
-        'v': 1,
+        'v': 2,
         'start': startTime.millisecondsSinceEpoch,
         'elapsed_ms': elapsed.inMilliseconds,
         'route': encodeRoute(route),
@@ -36,6 +41,7 @@ class RunCheckpoint {
         'steps': steps,
         'calories': calories,
         'splits': splits.toJson(),
+        if (samples != null) 'samples': samples!.encode(),
       };
 
   static RunCheckpoint? fromJson(Map<String, dynamic> j) {
@@ -48,6 +54,8 @@ class RunCheckpoint {
         steps: (j['steps'] as num).toInt(),
         calories: (j['calories'] as num).toDouble(),
         splits: SplitRecorder.fromJson(j['splits'] as Map<String, dynamic>),
+        // Unreadable samples cost the breakdown, not the run.
+        samples: RunSamples.decode(j['samples']),
       );
     } catch (e) {
       debugPrint('Discarding unreadable run checkpoint: $e');

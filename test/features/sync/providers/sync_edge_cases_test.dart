@@ -8,6 +8,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:stride/core/database/local_db.dart';
 import 'package:stride/features/sync/providers/sync_engine.dart';
 import 'package:stride/features/tracking/models/activity_model.dart';
+import 'package:stride/features/tracking/models/run_samples.dart';
 
 void main() {
   late FakeFirebaseFirestore cloud;
@@ -103,6 +104,127 @@ void main() {
       final doc = (await runs().doc('normal').get()).data()!;
       expect(doc['route_polyline'], encodeRoute(points));
       expect(doc.containsKey('synced'), isFalse);
+    });
+  });
+
+  group('samples and elevation gain (1.2)', () {
+    /// Already rounded as stored, so values compare equal after a round trip.
+    RunSamples samples(int count, {List<int> segmentStarts = const []}) => RunSamples.decode(RunSamples([
+          for (var i = 0; i < count; i++)
+            RunSample(t: i * 5, d: i * 13.9, kcal: i * 0.6, alt: 300 + (i % 50) * 0.3, steps: i * 14),
+        ], segmentStarts: segmentStarts).encode())!;
+
+    ActivityModel run(String id, {RunSamples? s, double? gain, List<LatLng> route = const []}) => ActivityModel(
+          id: id,
+          type: 'run',
+          startTime: DateTime(2026, 12, 1),
+          endTime: DateTime(2026, 12, 1, 1),
+          distanceMeters: 10000,
+          durationSeconds: 3600,
+          avgPace: 6,
+          caloriesEstimate: 600,
+          routePoints: route,
+          samples: s,
+          elevationGainMeters: gain,
+        );
+
+    test('go up with the run and come back down on another device', () async {
+      final s = samples(720, segmentStarts: [300]);
+      await LocalDatabase.instance.insertActivity(run('r1', s: s, gain: 37.5).toMap());
+      expect(await engine.syncUnsyncedActivities(), isTrue);
+
+      final doc = (await runs().doc('r1').get()).data()!;
+      expect(doc['samples'], s.encode(), reason: 'an hour fits without thinning');
+      expect(doc['elevation_gain'], 37.5);
+
+      await (await LocalDatabase.instance.database).delete('activities');
+      await engine.pullFromCloud('u');
+      final back = ActivityModel.fromMap((await LocalDatabase.instance.getActivity('r1'))!);
+      expect(back.samples!.samples, s.samples);
+      expect(back.samples!.segmentStarts, [300]);
+      expect(back.elevationGainMeters, 37.5);
+    });
+
+    test('samples too big for the cloud are thinned, route and samples fit one doc together', () async {
+      final s = samples(20000); // ~28 hours, ~700k chars
+      final route = [for (var i = 0; i < 40000; i++) LatLng(22.7 + i * 1e-5, 75.8 + i * 1e-5)];
+      expect(s.encode().length, greaterThan(SyncEngine.maxCloudSamplesChars));
+      await LocalDatabase.instance.insertActivity(run('long', s: s, route: route).toMap());
+
+      expect(await engine.syncUnsyncedActivities(), isTrue);
+
+      final doc = (await runs().doc('long').get()).data()!;
+      final cloudSamples = doc['samples'] as String;
+      final cloudRoute = doc['route_polyline'] as String;
+      expect(cloudSamples.length, lessThanOrEqualTo(SyncEngine.maxCloudSamplesChars));
+      expect(cloudSamples.length + cloudRoute.length,
+          lessThanOrEqualTo(SyncEngine.maxCloudRouteAndSamplesChars));
+      final thinned = RunSamples.decode(cloudSamples)!;
+      expect(thinned.samples.first, s.samples.first);
+      expect(thinned.samples.last, s.samples.last, reason: 'the totals must survive thinning');
+      expect(decodeRoute(cloudRoute).last, route.last);
+
+      final local = ActivityModel.fromMap((await LocalDatabase.instance.getActivity('long'))!);
+      expect(local.samples!.length, 20000, reason: 'the recording device keeps everything');
+    });
+
+    test('pulls coerce numbers and drop samples of the wrong type', () async {
+      await runs().doc('a').set({...cloudRun('a', 10), 'samples': 42, 'elevation_gain': 40});
+      await runs().doc('b').set(cloudRun('b', 10)); // pushed by 1.0.x
+      await engine.pullFromCloud('u');
+
+      final a = ActivityModel.fromMap((await LocalDatabase.instance.getActivity('a'))!);
+      expect(a.samples, isNull);
+      expect(a.elevationGainMeters, 40.0);
+      final b = ActivityModel.fromMap((await LocalDatabase.instance.getActivity('b'))!);
+      expect(b.samples, isNull);
+      expect(b.elevationGainMeters, isNull);
+    });
+  });
+
+  group('weekly goal (1.2)', () {
+    DocumentReference<Map<String, dynamic>> userDoc() => cloud.collection('users').doc('u');
+    Future<Object?> localGoal() async => (await LocalDatabase.instance.getUserProfile())?['weekly_goal_m'];
+
+    test('is pushed with the profile', () async {
+      await LocalDatabase.instance.updateUserProfile({'goal': 'Endurance', 'weekly_goal_m': 10000.0});
+      expect(await engine.syncUnsyncedActivities(), isTrue);
+      expect((await userDoc().get()).data()!['profile']['weekly_goal_m'], 10000.0);
+    });
+
+    test('a newer cloud profile brings its goal; an int reads as metres', () async {
+      await userDoc().set({
+        'profile': {'goal': '5K', 'weekly_goal_m': 15000, 'updated_at': 5},
+      });
+      await engine.pullFromCloud('u');
+      expect(await localGoal(), 15000.0);
+    });
+
+    test('a cloud profile without the field (never set) keeps the local goal', () async {
+      await LocalDatabase.instance
+          .updateUserProfile({'goal': 'old', 'weekly_goal_m': 5000.0, 'updated_at': 1, 'synced': 1});
+      await userDoc().set({
+        'profile': {'goal': 'new', 'updated_at': 2},
+      });
+      await engine.pullFromCloud('u');
+      expect((await LocalDatabase.instance.getUserProfile())?['goal'], 'new');
+      expect(await localGoal(), 5000.0);
+    });
+
+    test('a goal cleared on another device is cleared here; junk reads as none', () async {
+      await LocalDatabase.instance
+          .updateUserProfile({'weekly_goal_m': 5000.0, 'updated_at': 1, 'synced': 1});
+      await userDoc().set({
+        'profile': {'weekly_goal_m': null, 'updated_at': 2},
+      });
+      await engine.pullFromCloud('u');
+      expect(await localGoal(), isNull);
+
+      await userDoc().set({
+        'profile': {'weekly_goal_m': 'lots', 'updated_at': 3},
+      });
+      await engine.pullFromCloud('u');
+      expect(await localGoal(), isNull);
     });
   });
 

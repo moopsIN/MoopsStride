@@ -13,6 +13,7 @@ import 'package:stride/core/providers/preferences_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:stride/features/tracking/models/activity_model.dart';
+import 'package:stride/features/tracking/models/run_samples.dart';
 
 enum _PushResult { ok, failed, timedOut }
 
@@ -50,6 +51,7 @@ class SyncEngine {
   static const _activityColumns = {
     'id', 'type', 'start_time', 'end_time', 'distance_meters', 'duration_seconds',
     'avg_pace', 'calories_estimate', 'route_polyline', 'steps', 'updated_at', 'splits',
+    'samples', 'elevation_gain',
   };
 
   /// Reads that must reflect the server; Firestore's offline cache would
@@ -72,6 +74,14 @@ class SyncEngine {
   /// Firestore docs are capped at 1 MiB; routes longer than this are thinned
   /// before upload (the full route stays on the recording device).
   static const int maxCloudRouteChars = 800000;
+
+  /// Samples longer than this (roughly a 10-hour run) are thinned the same
+  /// way. Must stay under the rules' limit on `samples`.
+  static const int maxCloudSamplesChars = 250000;
+
+  /// Route and samples together stay under this, leaving room for the rest
+  /// of the run within the 1 MiB doc limit.
+  static const int maxCloudRouteAndSamplesChars = 900000;
 
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
@@ -120,7 +130,7 @@ class SyncEngine {
   /// Synced profile fields, stored under `profile` on `users/{uid}`.
   static const _profileFields = [
     'goal', 'experience_level', 'gender', 'age', 'height', 'weight',
-    'activity_level', 'units_preference', 'updated_at',
+    'activity_level', 'units_preference', 'weekly_goal_m', 'updated_at',
   ];
 
   DocumentReference<Map<String, dynamic>> _userRef(String uid) =>
@@ -292,24 +302,47 @@ class SyncEngine {
   }
 
   /// The local `synced` flag is device bookkeeping and doesn't belong in the cloud.
+  /// Oversized routes and samples are thinned for the cloud; the full
+  /// versions stay on the recording device.
   Map<String, dynamic> _toCloud(Map<String, dynamic> row) {
     final doc = Map<String, dynamic>.from(row)..remove('synced');
+    final samples = doc['samples'];
+    if (samples is String && samples.length > maxCloudSamplesChars) {
+      doc['samples'] = _thinSamples(samples);
+    }
+    final samplesLength = doc['samples'] is String ? (doc['samples'] as String).length : 0;
+    final routeLimit = min(maxCloudRouteChars, maxCloudRouteAndSamplesChars - samplesLength);
     final route = doc['route_polyline'];
-    if (route is String && route.length > maxCloudRouteChars) {
-      doc['route_polyline'] = _thinRoute(route);
+    if (route is String && route.length > routeLimit) {
+      doc['route_polyline'] = _thinRoute(route, routeLimit);
     }
     return doc;
   }
 
-  /// Keeps every n-th point (and the last) so the route fits in a doc.
-  static String _thinRoute(String route) {
+  /// Keeps every n-th point (and the last) so the route fits in [limit].
+  static String _thinRoute(String route, int limit) {
     final points = decodeRoute(route);
     if (points.length < 3) return route;
-    final step = (route.length / maxCloudRouteChars).ceil() + 1;
+    final step = (route.length / limit).ceil() + 1;
     return encodeRoute([
       for (var i = 0; i < points.length; i += step) points[i],
       if ((points.length - 1) % step != 0) points.last,
     ]);
+  }
+
+  /// Like [_thinRoute], keeping the last sample and pause boundaries.
+  /// Unreadable samples are dropped rather than blocking the run's upload.
+  static String? _thinSamples(String samples) {
+    final decoded = RunSamples.decode(samples);
+    if (decoded == null) return null;
+    var step = (samples.length / maxCloudSamplesChars).ceil() + 1;
+    var thinned = decoded.thinned(step).encode();
+    // Many pauses keep extra samples; thin harder until it fits.
+    while (thinned.length > maxCloudSamplesChars && step < decoded.length) {
+      step *= 2;
+      thinned = decoded.thinned(step).encode();
+    }
+    return thinned.length > maxCloudSamplesChars ? null : thinned;
   }
 
   Future<CloudDataStatus> checkCloudData(String uid) async {
@@ -435,7 +468,12 @@ class SyncEngine {
     // Coerce defensively: one malformed field must not fail every sync.
     num? n(String k) => remote[k] is num ? remote[k] as num : null;
     String str(String k, [String fallback = '']) => remote[k] is String ? remote[k] as String : fallback;
+    final goal = n('weekly_goal_m')?.toDouble();
     await LocalDatabase.instance.updateUserProfile({
+      // Absent means no device has set one yet (older versions merge around
+      // it and never remove it), so keep whatever is local.
+      if (remote.containsKey('weekly_goal_m'))
+        'weekly_goal_m': goal != null && goal > 0 ? goal : null,
       'goal': str('goal'),
       'experience_level': str('experience_level'),
       'gender': str('gender'),
@@ -474,6 +512,8 @@ class SyncEngine {
       ..['avg_pace'] = pace.toDouble()
       ..['calories_estimate'] = calories.toDouble()
       ..['steps'] = n('steps')?.toInt() ?? 0
+      ..['samples'] = data['samples'] is String ? data['samples'] : null
+      ..['elevation_gain'] = n('elevation_gain')?.toDouble()
       ..['updated_at'] = n('updated_at')?.toInt() ?? end.toInt()
       ..['synced'] = 1
       ..['deleted'] = 0;

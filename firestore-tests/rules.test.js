@@ -48,6 +48,10 @@ const run = (id, overrides = {}) => ({
   ...overrides,
 });
 
+// The fields 1.2 adds to a run. run() alone is what 1.0.x pushes.
+const samples = '{"v":1,"t":[0,5,10],"d":[0,14.2,29],"c":[0,0.6,1.21],"a":[512.4,513,513.6],"s":[0,14,29]}';
+const run12 = (id, overrides = {}) => run(id, { samples, elevation_gain: 42.5, ...overrides });
+
 const tombstone = (id) => ({ id, deleted: 1, updated_at: 1761300000000 });
 
 const profile = (overrides = {}) => ({
@@ -151,6 +155,33 @@ describe('runs', () => {
     await assertFails(setDoc(runRef(ALICE, 'r1'), run('r1', { splits: 'x'.repeat(100001) })));
   });
 
+  test('1.2 runs with samples and elevation gain are allowed', async () => {
+    await assertSucceeds(setDoc(runRef(ALICE, 'r1'), run12('r1'), { merge: true }));
+    await assertSucceeds(setDoc(runRef(ALICE, 'r2'), run12('r2', { samples: null, elevation_gain: null })));
+    await assertSucceeds(setDoc(runRef(ALICE, 'r3'), run12('r3', { elevation_gain: 0 })));
+    await assertSucceeds(setDoc(runRef(ALICE, 'r4'), run12('r4', { samples: 'x'.repeat(300000) })));
+  });
+
+  test('samples and elevation gain are typed and bounded', async () => {
+    const bad = [
+      { samples: 'x'.repeat(300001) },
+      { samples: [0, 5, 10] },
+      { elevation_gain: -1 },
+      { elevation_gain: 100001 },
+      { elevation_gain: '42' },
+    ];
+    for (const o of bad) {
+      await assertFails(setDoc(runRef(ALICE, 'r1'), run12('r1', o)), JSON.stringify(Object.keys(o)));
+    }
+  });
+
+  test('a 1.0.x device pushing over a 1.2 run (merge) is allowed and keeps the samples', async () => {
+    await seed('users/alice/activities/r1', run12('r1'));
+    await assertSucceeds(setDoc(runRef(ALICE, 'r1'), run('r1', { steps: 7000 }), { merge: true }));
+    const data = (await getDoc(runRef(ALICE, 'r1'))).data();
+    if (data.samples !== samples || data.elevation_gain !== 42.5) throw new Error('1.2 fields lost');
+  });
+
   test('a run can be deleted outright by its owner (Start Fresh / account deletion)', async () => {
     await seed('users/alice/activities/r1', run('r1'));
     await assertSucceeds(deleteDoc(runRef(ALICE, 'r1')));
@@ -172,6 +203,14 @@ describe('tombstones', () => {
     await assertFails(setDoc(runRef(ALICE, 'r1'), tombstone('other')));
   });
 
+  test('tombstoning a 1.2 run erases its samples', async () => {
+    await seed('users/alice/activities/r1', run12('r1'));
+    await assertSucceeds(setDoc(runRef(ALICE, 'r1'), tombstone('r1')));
+    if ((await getDoc(runRef(ALICE, 'r1'))).data().samples !== undefined) {
+      throw new Error('samples should be erased');
+    }
+  });
+
   test('a run restored after a tombstone (merge over it) is allowed', async () => {
     await seed('users/alice/activities/r1', tombstone('r1'));
     await assertSucceeds(setDoc(runRef(ALICE, 'r1'), run('r1'), { merge: true }));
@@ -188,6 +227,22 @@ describe('profile', () => {
     await assertSucceeds(setDoc(userRef(ALICE), { profile: profile({ units_preference: null, goal: null }) }));
   });
 
+  test('a weekly goal (metres) is allowed, and may be null', async () => {
+    await assertSucceeds(setDoc(userRef(ALICE), { profile: profile({ weekly_goal_m: 10000 }) }, { merge: true }));
+    await assertSucceeds(setDoc(userRef(ALICE), { profile: profile({ weekly_goal_m: 16093.44 }) }));
+    await assertSucceeds(setDoc(userRef(ALICE), { profile: profile({ weekly_goal_m: null }) }));
+  });
+
+  test('a 1.0.x device pushing its profile (merge) keeps the weekly goal', async () => {
+    await seed('users/alice', { profile: profile({ weekly_goal_m: 20000 }) });
+    await assertSucceeds(
+      setDoc(userRef(ALICE), { profile: profile({ weight: 60, updated_at: 1761300000000 }) }, { merge: true }),
+    );
+    if ((await getDoc(userRef(ALICE))).data().profile.weekly_goal_m !== 20000) {
+      throw new Error('weekly goal lost');
+    }
+  });
+
   test('only the profile key is allowed on the user doc', async () => {
     await assertFails(setDoc(userRef(ALICE), { profile: profile(), role: 'admin' }));
   });
@@ -201,6 +256,9 @@ describe('profile', () => {
       { weight: 9000 },
       { units_preference: 'furlongs' },
       { goal: 'x'.repeat(41) },
+      { weekly_goal_m: -1 },
+      { weekly_goal_m: 1000001 },
+      { weekly_goal_m: '10000' },
     ];
     for (const o of bad) {
       await assertFails(setDoc(userRef(ALICE), { profile: profile(o) }), JSON.stringify(o));

@@ -80,6 +80,8 @@ class StrideLocationPlugin : FlutterPlugin, MethodCallHandler, EventChannel.Stre
                                     "latitude" to location.latitude,
                                     "longitude" to location.longitude,
                                     "accuracy" to location.accuracy.toDouble(),
+                                    "altitude" to (if (location.hasAltitude()) location.altitude else null),
+                                    "hasAltitude" to location.hasAltitude(),
                                     "timestamp" to location.time
                                 )
                                 result.success(locationMap)
